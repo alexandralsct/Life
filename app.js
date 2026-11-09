@@ -46,17 +46,20 @@ const ICONES = {
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
 const $ = id => document.getElementById(id);
 // Brief et Maintenance : des vues à part ; quand l'une est ouverte, aucun fil n'est marqué actif.
-const enVueAPart = () => document.body.classList.contains('brief') || document.body.classList.contains('maintenance');
+const VUES = ['brief', 'maintenance', 'cours'];
+const enVueAPart = () => VUES.some(v => document.body.classList.contains(v));
 function majVues() {
   $('brief').setAttribute('aria-pressed', String(document.body.classList.contains('brief')));
   $('maintenance').setAttribute('aria-pressed', String(document.body.classList.contains('maintenance')));
+  $('cours').setAttribute('aria-pressed', String(document.body.classList.contains('cours')));
 }
 function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conversation
-  const avant = document.body.classList.contains('brief') ? 'brief' : document.body.classList.contains('maintenance') ? 'maintenance' : null;
+  const avant = VUES.find(v => document.body.classList.contains(v)) || null;
   const focusDedans = avant && $('vue-' + avant).contains(document.activeElement);
-  document.body.classList.toggle('brief', nom === 'brief'); document.body.classList.toggle('maintenance', nom === 'maintenance');
+  VUES.forEach(v => document.body.classList.toggle(v, nom === v));
   majVues(); afficher();
-  if (nom) { const r = $(nom === 'brief' ? 'vue-brief' : 'vue-maintenance').querySelector('.retour'); if (r) r.focus({ preventScroll: true }); }
+  if (nom === 'cours') coursOuvrir();
+  if (nom) { const r = $('vue-' + nom).querySelector('.retour'); if (r) r.focus({ preventScroll: true }); }
   else if (focusDedans) $(avant).focus({ preventScroll: true });   // le focus revient au bouton qui avait ouvert la vue
 }
 // Boîtes de dialogue : le focus revient, à la fermeture, à ce qui les avait ouvertes (audit expert accessibilité LO2) ;
@@ -772,7 +775,7 @@ function choisirFil(id) {
   if (id === 'comite' && fil !== 'comite') filAvantComite = fil;
   fil = id; store.ecrire('fil', fil);
   if (!$('recherche').hidden) { $('recherche').hidden = true; $('q').value = ''; $('resultats').hidden = true; $('flux').hidden = false; }
-  document.body.classList.remove('brief', 'maintenance'); majVues(); afficher(); filCache();
+  document.body.classList.remove(...VUES); majVues(); afficher(); filCache();
 }
 function filCache() {   // bandeau « Moi dans 5 ans · Revenir à Général » quand le fil n'a pas de tuile
   const cache = FILS_CACHES.find(x => x[0] === fil); let z = $('filcache');
@@ -832,6 +835,105 @@ function afficherVues() {
     if (!maint.length) vm.insertAdjacentHTML('beforeend', POLITIQUE.createHTML('<div class="vide"><strong>Rien à signaler</strong>Le rapport du système et ses alertes arrivent ici.</div>'));
     else maint.slice(-10).forEach(m => vm.appendChild(carteSysteme(m)));
     vm.scrollTop = vm.scrollHeight; }
+}
+
+// ---------- Cours (V.0.0.6.4) : cours de finance et d'IA, à lire dans LIFE ----------
+// Lecture seule ; seule écriture : la marque lu / non lu. Les textes reçus sont posés avec textContent, jamais en HTML.
+// Hors ligne : la liste et les derniers cours ouverts sont gardés sur l'appareil.
+const COURS_FAMILLES = [['finance', 'Finance'], ['ia', 'IA']];
+const COURS_PLACE = 120000;   // caractères de texte gardés hors ligne au plus (le plus ancien part d'abord)
+const cr = { liste: store.lire('cours', []), textes: store.lire('coursTextes', {}), famille: store.lire('coursFamille', 'finance'), sel: '', etat: 'vide', lecture: false, charge: false };
+const coursDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(d || ''); };
+const coursLu = c => c.lu === 'oui' || c.lu === true;
+function coursGarder() {
+  store.ecrire('cours', cr.liste, true);
+  let ids = Object.keys(cr.textes).sort((a, b) => (cr.textes[b].t || 0) - (cr.textes[a].t || 0)), n = 0;
+  const gardes = {}; ids.forEach(i => { n += String(cr.textes[i].texte || '').length; if (n <= COURS_PLACE) gardes[i] = cr.textes[i]; });
+  cr.textes = gardes; store.ecrire('coursTextes', gardes, true);
+}
+const coursEtatErreur = e => /inconnue|introuvable|non support/i.test(String(e && e.message)) ? 'indispo' : e && e.reponse ? 'erreur' : 'hors';
+async function coursCharger() {
+  if (cr.charge) return; cr.charge = true; coursRendre();
+  try {
+    const j = await appel({ action: 'cours', op: 'liste' }, { contrat: false });
+    if (!Array.isArray(j.cours)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    cr.liste = j.cours.filter(c => c && c.id).map(c => ({ id: String(c.id), famille: c.famille === 'ia' ? 'ia' : 'finance', numero: c.numero, date: c.date, titre: String(c.titre || ''), lu: coursLu(c) ? 'oui' : '', dispo: c.dispo !== false }));
+    cr.etat = 'ok'; coursGarder();
+  } catch (e) { cr.etat = coursEtatErreur(e); }
+  cr.charge = false; coursRendre();
+}
+async function coursLire(id) {
+  const c = cr.liste.find(x => x.id === id); if (!c || c.dispo === false || cr.textes[id]) return;
+  cr.lecteur = id; coursRendre();
+  try {
+    const j = await appel({ action: 'cours', op: 'lire', id }, { contrat: false });
+    const t = j.cours && typeof j.cours.texte === 'string' ? j.cours.texte : '';
+    if (!t) { c.dispo = false; } else { cr.textes[id] = { t: Date.now(), texte: t }; coursGarder(); }
+    cr.erreurLecture = '';
+  } catch (e) { cr.erreurLecture = coursEtatErreur(e) === 'indispo' ? 'indispo' : 'hors'; }
+  cr.lecteur = ''; coursRendre();
+}
+async function coursMarquer(id, lu) {
+  const c = cr.liste.find(x => x.id === id); if (!c) return;
+  const avant = c.lu; c.lu = lu ? 'oui' : ''; coursGarder(); coursRendre();
+  try { await appel({ action: 'cours', op: 'lu', id, lu: !!lu }, { contrat: false }); }
+  catch (e) { c.lu = avant; coursGarder(); coursRendre(); bandeau('La marque lu / non lu n\'a pas pu être enregistrée : réessaie.', null, 5000); }
+}
+function coursOuvrir() { cr.lecture = false; if (!cr.sel || !cr.liste.some(c => c.id === cr.sel)) cr.sel = ''; coursRendre(); coursCharger(); }
+function coursEchap() { if (cr.lecture && window.matchMedia('(max-width: 899px)').matches) { cr.lecture = false; coursRendre(); const b = $('vue-cours').querySelector('.cr-item.sel'); if (b) b.focus({ preventScroll: true }); return true; } return false; }
+function coursEl(tag, classe, texte) { const e = document.createElement(tag); if (classe) e.className = classe; if (texte !== undefined) e.textContent = texte; return e; }
+const MSG_COURS = { indispo: 'Les cours ne sont pas encore disponibles : le serveur ne les connaît pas encore.', hors: 'Les cours n\'ont pas pu être chargés : le serveur ne répond pas.', erreur: 'Les cours n\'ont pas pu être chargés : le serveur a répondu une erreur.' };
+function coursRendre() {
+  const v = $('vue-cours'); if (!v) return;
+  const ouvert = document.body.classList.contains('cours'); if (!ouvert) return;
+  const avantListe = v.querySelector('.cr-liste'), defil = avantListe ? avantListe.scrollTop : 0, aFocus = v.contains(document.activeElement) ? document.activeElement.dataset && document.activeElement.dataset.cr : '';
+  v.textContent = ''; v.classList.toggle('lecture', cr.lecture);
+  const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
+  const onglets = coursEl('div', 'cr-onglets'); onglets.setAttribute('role', 'group'); onglets.setAttribute('aria-label', 'Famille de cours');
+  COURS_FAMILLES.forEach(([id, nom]) => {
+    const n = cr.liste.filter(c => c.famille === id), nl = n.filter(c => !coursLu(c)).length;
+    const b = coursEl('button', 'cr-fam', nom + (cr.liste.length ? ' (' + n.length + ')' : '')); b.type = 'button'; b.dataset.famille = id; b.setAttribute('aria-pressed', String(cr.famille === id));
+    if (nl) { b.setAttribute('aria-label', nom + ', ' + n.length + ' cours, ' + nl + ' non lu' + (nl > 1 ? 's' : '')); }
+    b.onclick = () => { cr.famille = id; store.ecrire('coursFamille', id, true); cr.sel = ''; cr.lecture = false; coursRendre(); };
+    onglets.appendChild(b);
+  });
+  tete.appendChild(onglets);
+  const maj = coursEl('button', 'cr-maj', cr.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = cr.charge; maj.onclick = coursCharger; tete.appendChild(maj);
+  v.appendChild(tete);
+  if (cr.etat !== 'ok' && cr.etat !== 'vide') {
+    const note = coursEl('p', 'cr-note', cr.liste.length ? (cr.etat === 'indispo' ? MSG_COURS.indispo : 'Hors ligne : la liste gardée sur cet appareil est affichée.') : MSG_COURS[cr.etat]); note.setAttribute('role', 'status'); v.appendChild(note);
+  }
+  const corps = coursEl('div', 'cr-corps'); v.appendChild(corps);
+  const liste = coursEl('ul', 'cr-liste'); liste.setAttribute('aria-label', 'Cours ' + (cr.famille === 'ia' ? 'd\'IA' : 'de finance'));
+  const lignes = cr.liste.filter(c => c.famille === cr.famille).sort((a, b) => String(b.date).localeCompare(String(a.date)) || (Number(b.numero) || 0) - (Number(a.numero) || 0));
+  lignes.forEach(c => {
+    const li = document.createElement('li'); const b = coursEl('button', 'cr-item' + (c.id === cr.sel ? ' sel' : '') + (coursLu(c) ? ' lu' : ''));
+    b.type = 'button'; b.dataset.cr = c.id; b.dataset.id = c.id; if (c.id === cr.sel) b.setAttribute('aria-current', 'true');
+    b.appendChild(coursEl('span', 'cr-pt', coursLu(c) ? '✓' : '●')); const t = coursEl('span', 'cr-txt'); t.appendChild(coursEl('small', '', 'N° ' + (c.numero === undefined ? '?' : c.numero) + ' · ' + coursDate(c.date)));
+    t.appendChild(coursEl('strong', '', c.titre || 'Sans titre')); b.appendChild(t);
+    b.appendChild(coursEl('span', 'cr-etat', coursLu(c) ? ' lu' : ' non lu')); b.lastChild.className = 'lecteur';
+    b.onclick = () => { cr.sel = c.id; cr.lecture = true; cr.erreurLecture = ''; coursRendre(); coursLire(c.id); const r = v.querySelector('.cr-lecture h2'); if (r) r.focus({ preventScroll: true }); };
+    li.appendChild(b); liste.appendChild(li);
+  });
+  if (!lignes.length && cr.etat !== 'indispo' && !(cr.etat === 'hors' && !cr.liste.length) && !cr.charge) liste.appendChild(coursEl('li', 'cr-vide', cr.etat === 'vide' ? '' : 'Aucun cours ' + (cr.famille === 'ia' ? 'd\'IA' : 'de finance') + ' pour l\'instant.'));
+  corps.appendChild(liste);
+  const art = coursEl('article', 'cr-lecture'); art.setAttribute('aria-label', 'Lecture du cours'); const c = cr.liste.find(x => x.id === cr.sel);
+  if (!c) art.appendChild(coursEl('p', 'cr-choisir', 'Choisis un cours dans la liste.'));
+  else {
+    const retour = coursEl('button', 'retour cr-retour', 'Cours'); retour.type = 'button'; retour.setAttribute('aria-label', 'Retour à la liste des cours'); retour.onclick = () => { cr.lecture = false; coursRendre(); const b = v.querySelector('.cr-item.sel'); if (b) b.focus({ preventScroll: true }); };
+    art.appendChild(retour);
+    const h = coursEl('h2', '', c.titre || 'Sans titre'); h.tabIndex = -1; art.appendChild(h);
+    art.appendChild(coursEl('p', 'cr-meta', 'Cours ' + (c.famille === 'ia' ? 'd\'IA' : 'de finance') + ' · N° ' + (c.numero === undefined ? '?' : c.numero) + ' · ' + coursDate(c.date)));
+    const T = cr.textes[c.id];
+    if (c.dispo === false) art.appendChild(coursEl('p', 'cr-note', 'Texte non conservé'));
+    else if (T) art.appendChild(coursEl('div', 'cr-texte', T.texte));
+    else if (cr.lecteur === c.id) art.appendChild(coursEl('p', 'cr-note', 'Chargement du cours…'));
+    else art.appendChild(coursEl('p', 'cr-note', cr.erreurLecture === 'indispo' ? MSG_COURS.indispo : 'Ce cours n\'est pas gardé hors ligne : reconnecte-toi pour le lire.'));
+    const m = coursEl('button', 'cr-lu', coursLu(c) ? 'Marquer comme non lu' : 'Marquer comme lu'); m.type = 'button'; m.setAttribute('aria-pressed', String(coursLu(c))); m.onclick = () => coursMarquer(c.id, !coursLu(c)); art.appendChild(m);
+  }
+  corps.appendChild(art);
+  const ls = v.querySelector('.cr-liste'); if (ls) ls.scrollTop = defil;
+  if (aFocus) { const f = [...v.querySelectorAll('[data-cr]')].find(e => e.dataset.cr === aFocus); if (f) f.focus({ preventScroll: true }); }
 }
 const PLACEHOLDERS = { experts: 'Ta question — ou « notaire : … » pour un expert précis', comite: 'Ta décision à prendre — /direct, /fiche, /vite, /comite', brainstorm: 'Un besoin, une idée : je pars dans tous les sens' };
 function afficher() {
@@ -1028,7 +1130,7 @@ const arrive = cid => !!cid && messages.some(x => duServeur(x) && cidDe(x.id) ==
 let reessaiEnCours = false;
 async function reessayer(m) {
   if (m.fil && m.fil !== fil) { fil = m.fil; store.ecrire('fil', fil); }
-  if (enVueAPart()) { document.body.classList.remove('brief', 'maintenance'); majVues(); }
+  if (enVueAPart()) { document.body.classList.remove(...VUES); majVues(); }
   if (m.delai && serveurAJour() && m.cid && Date.now() - (m.parti || 0) < GARDE_REESSAI) {
     if (reessaiEnCours) return; reessaiEnCours = true;
     try { await actualiser(); } finally { reessaiEnCours = false; }
@@ -1080,6 +1182,7 @@ $('micro').onclick = () => {
 $('saisie').addEventListener('input', ajuster);
 // Brief : section à part, ouverte par le soleil de l'en-tête.
 $('brief').onclick = () => vue(document.body.classList.contains('brief') ? null : 'brief');
+$('cours').onclick = () => vue(document.body.classList.contains('cours') ? null : 'cours');
 // Maintenance : section à part (rapport journalier, alertes du système), jamais mêlée aux conversations.
 $('maintenance').onclick = () => vue(document.body.classList.contains('maintenance') ? null : 'maintenance');
 // Téléphone : les fils sur une rangée qui défile ; la grille complète s'ouvre avec ⌄ (choix gardé sur l'appareil).
@@ -1113,6 +1216,7 @@ document.addEventListener('keydown', e => {
   if (selection) { sortirSelection(); return; }
   if (!$('menu').hidden) { fermerMenu(true); return; }
   if (!$('recherche').hidden) { fermerRecherche(); $('chercher').focus(); return; }
+  if (document.body.classList.contains('cours') && coursEchap()) return;
   if (enVueAPart()) { vue(null); $('saisie').focus(); }
 });
 $('q').addEventListener('input', () => {   // résultats dans leur propre zone : la conversation gardée reste intacte
@@ -1375,7 +1479,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.6.3';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.6.4';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au
