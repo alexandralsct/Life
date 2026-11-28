@@ -28,12 +28,13 @@ const html = (el, x) => { el.innerHTML = POLITIQUE.createHTML(x); };
 // Fils qui n'ont pas de tuile (14/10) : on y entre depuis Ma carte de vie (Omni) ou le menu ••• ; un bandeau en haut le dit.
 // « futur » : conversation avec soi-même dans 5 ans (LIFE répond à la première personne, à partir d'Omniscient).
 const FILS_CACHES = [['futur', 'Moi dans 5 ans']];
-const FILS = [['general', 'Général'], ['travail', 'Travail'], ['metamorphose', 'Projet'], ['patrimoine', 'Patrimoine'],
+const FILS = [['general', 'Général'], ['travail', 'Travail'], ['metier', 'Métier'], ['metamorphose', 'Projet'], ['patrimoine', 'Patrimoine'],
   ['quotidien', 'Quotidien'], ['voyage', 'Voyage'], ['experts', 'Experts'], ['comite', 'Comité'], ['brainstorm', 'Brainstorming'], ['coach', 'Coach']];
 // Icônes au trait (couleur du texte), une par fil.
 const ICONES = {
   general: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
   travail: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/>',
+  metier: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   metamorphose: '<path d="M12 21v-9"/><path d="M12 12c0-4 2.5-7 7-7 0 4.5-3 7-7 7z"/><path d="M12 15c0-3-2-5.5-6-5.5 0 3.5 2.5 5.5 6 5.5z"/>',
   patrimoine: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
   quotidien: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M12 3v3"/>',
@@ -54,6 +55,7 @@ function majVues() {
   $('cours').setAttribute('aria-pressed', String(document.body.classList.contains('cours')));
 }
 function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conversation
+  if (selection) sortirSelection();
   const avant = VUES.find(v => document.body.classList.contains(v)) || null;
   const focusDedans = avant && $('vue-' + avant).contains(document.activeElement);
   VUES.forEach(v => document.body.classList.toggle(v, nom === v));
@@ -260,6 +262,7 @@ function noterContrat(j) {
   if (v && !!j.transfert !== store.lire('transfert', false)) store.ecrire('transfert', !!j.transfert);   // code à usage unique possible
   noterExperts(j);
   noterSujets(j);
+  noterPistes(j);
 }
 // Clé propre à LIFE, bascule SANS COUPURE (audit de sécurité LC1) : tant que le serveur ne l'a jamais acceptée, un refus
 // fait reprendre la clé du lien (serveur pas encore passé à sa propre clé). Dès qu'il l'a acceptée une fois, la clé du
@@ -405,8 +408,9 @@ function remplirCarte(b, texte) {   // 1re ligne = titre, lignes « ━━ » = 
     if (l.trim()) texteAvecLiens(b, sobre(l) + '\n');
   });
 }
-function carteSysteme(m) {
+function carteSysteme(m, avecId) {
   const b = document.createElement('div'); b.className = 'bulle systeme'; remplirCarte(b, m.texte);
+  if (avecId && m.id) { b.dataset.id = m.id; b.tabIndex = -1; }
   const h = document.createElement('span'); h.className = 'heure'; h.textContent = jourLisible(m.t) + ' · ' + heure(m.t); b.appendChild(h);
   return b;
 }
@@ -492,7 +496,7 @@ function barreSelection() {
   return z;
 }
 function marquerSelection() {
-  $('flux').querySelectorAll('.bulle[data-id]').forEach(b => { const on = !!(selection && selection.has(b.dataset.id)); b.classList.toggle('choisie', on);
+  document.querySelectorAll('#flux .bulle[data-id], #vue-maintenance .bulle[data-id]').forEach(b => { const on = !!(selection && selection.has(b.dataset.id)); b.classList.toggle('choisie', on);
     if (selection) b.setAttribute('aria-selected', String(on)); else b.removeAttribute('aria-selected'); });
   const z = barreSelection(); z.textContent = ''; z.hidden = !selection; document.body.classList.toggle('en-selection', !!selection);
   if (!selection) return;
@@ -500,7 +504,12 @@ function marquerSelection() {
   const sup = document.createElement('button'); sup.type = 'button'; sup.textContent = 'Supprimer'; sup.disabled = !n;
   sup.onclick = e => { e.stopPropagation(); const ids = [...selection]; sortirSelection(); supprimer(ids, ids.length + ' message' + (ids.length > 1 ? 's supprimés' : ' supprimé'), 8000); };
   const fin = document.createElement('button'); fin.type = 'button'; fin.textContent = 'Fermer'; fin.onclick = e => { e.stopPropagation(); sortirSelection(); };
-  z.append(t, sup, fin);
+  // Maintenance : « Tout » choisit toutes les alertes affichées (elles s'accumulent vite).
+  if (document.body.classList.contains('maintenance')) {
+    const tout = document.createElement('button'); tout.type = 'button'; tout.textContent = 'Tout';
+    tout.onclick = e => { e.stopPropagation(); document.querySelectorAll('#vue-maintenance .bulle[data-id]').forEach(b => selection.add(b.dataset.id)); marquerSelection(); };
+    z.append(t, tout, sup, fin);
+  } else z.append(t, sup, fin);
 }
 function entrerSelection(m) { selection = new Set(m ? [m.id] : []); marquerSelection(); }
 function sortirSelection() { selection = null; marquerSelection(); }
@@ -513,7 +522,7 @@ function actionsMessage(m, b) {
   const bt = (t, fn) => { const x = document.createElement('button'); x.type = 'button'; x.setAttribute('role', 'menuitem'); x.tabIndex = -1; x.textContent = t;
     x.onclick = e => { e.stopPropagation(); fermerFeuilles(true); fn(); }; f.appendChild(x); };
   const ep = (epingles[m.fil || 'general'] || []).includes(m.id);
-  bt(ep ? 'Désépingler' : 'Épingler', () => epingler(m));
+  if (m.fil !== 'systeme') bt(ep ? 'Désépingler' : 'Épingler', () => epingler(m));
   bt('Copier', () => { try { navigator.clipboard.writeText(m.texte || '').then(() => bandeau('Copié', null, 2500), () => {}); } catch (e) { /* refusé */ } });
   bt('Sélectionner plusieurs', () => entrerSelection(m));
   bt('Supprimer', () => supprimer([m.id], 'Message supprimé'));
@@ -629,7 +638,8 @@ function element(cle, sig, fabriquer) {   // élément gardé (clé), refait seu
 }
 const unique = {};   // éléments uniques de la conversation : vide, aide, « écrit », plus anciens
 function elementUnique(nom, fabriquer) { return unique[nom] || (unique[nom] = fabriquer()); }
-const bulleDe = el => el && el.closest ? el.closest('#flux .bulle[data-id]') : null;
+// Maintenance (V.0.0.6.5, 28/11) : ses cartes portent aussi data-id, pour les mêmes gestes que dans les fils.
+const bulleDe = el => el && el.closest ? el.closest('#flux .bulle[data-id], #vue-maintenance .bulle[data-id]') : null;
 const messageDe = b => b && messages.find(m => m.id === b.dataset.id);
 function afficherConversation() {
   if (!$('recherche').hidden && $('q').value.trim().length >= 2) return;   // résultats de recherche à l'écran
@@ -695,6 +705,27 @@ function plusAnciens(focus) {   // ajoute FENETRE bulles plus anciennes, sans fa
   zone.scrollTop = zone.scrollHeight - avant;
   if (focus) { const b = $('flux').querySelector('.bulle[data-id]'); if (b) { [...$('flux').querySelectorAll('.bulle[data-id]')].forEach(x => { x.tabIndex = x === b ? 0 : -1; }); b.focus(); } }
 }
+// Maintenance (V.0.0.6.5, 28/11, demande de la propriétaire) : mêmes gestes que dans les fils — appui long ou clic droit sur une
+// alerte → Copier / Sélectionner plusieurs / Supprimer ; en sélection, toucher une alerte l'ajoute ou l'enlève.
+(function brancherMaintenance() {
+  const vm = $('vue-maintenance'); let appui = null, depart = null;
+  const annuler = () => { clearTimeout(appui); appui = null; };
+  vm.addEventListener('pointerdown', e => {
+    const b = bulleDe(e.target); if (!b || selection || e.target.closest('button, a, summary')) return;
+    depart = [e.clientX, e.clientY];
+    appui = setTimeout(() => { try { if (navigator.vibrate) navigator.vibrate(15); } catch (x) { /* */ } const m = messageDe(b); if (!m) return; actionsMessage(m, b);
+      const t0 = Date.now(), avale = e2 => { window.removeEventListener('click', avale, true);
+        if (Date.now() - t0 < 1000 && !(e2.target.closest && e2.target.closest('.feuille-msg'))) { e2.stopPropagation(); e2.preventDefault(); } };
+      window.addEventListener('click', avale, true); }, 550);
+  });
+  vm.addEventListener('pointermove', e => { if (appui && depart && Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 10) annuler(); });
+  ['pointerup', 'pointercancel', 'pointerout'].forEach(ev => vm.addEventListener(ev, annuler));
+  vm.addEventListener('scroll', annuler, { passive: true });
+  vm.addEventListener('contextmenu', e => { const b = bulleDe(e.target), m = messageDe(b); if (!m) return; e.preventDefault(); if (selection) basculerSelection(m); else actionsMessage(m, b); });
+  vm.addEventListener('click', e => { if (!selection) return; const m = messageDe(bulleDe(e.target)); if (m) { e.stopPropagation(); e.preventDefault(); basculerSelection(m); } });
+  vm.addEventListener('keydown', e => { const b = e.target.classList && e.target.classList.contains('bulle') ? e.target : null; if (!b) return;
+    if (e.key === 'Enter' || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const m = messageDe(b); if (m) { if (selection) basculerSelection(m); else actionsMessage(m, b); } } });
+})();
 // Un seul écouteur pour toute la conversation (avant : 4 par bulle).
 (function brancherConversation() {
   const flux = $('flux'); let appui = null, depart = null;
@@ -769,6 +800,42 @@ function afficherFils(vueAPart) {
   });
   return c;
 }
+// Questions prêtes (lot 2 « profession de vie », I74 et I75) : une rangée de boutons au-dessus de la saisie, dans les fils Métier,
+// Moi dans 5 ans et Comité. Un toucher envoie la question, jamais sans ce geste, et sans toucher à ce qui est écrit dans la saisie.
+// Les pistes de métier viennent du SERVEUR (contrat de chaque réponse, comme les sujets) : aucune n'est écrite dans ce code.
+let pistesDef = store.lire('pistes', []);   // [{ k, nom, repere }]
+function noterPistes(j) {
+  if (!j || !Array.isArray(j.pistes)) return;
+  const l = j.pistes.filter(x => x && /^[A-Z]$/.test(String(x.k)) && typeof x.nom === 'string' && x.nom.length > 0 && x.nom.length <= 90 && (x.repere === undefined || (typeof x.repere === 'string' && x.repere.length <= 300)))
+    .slice(0, 8).map(x => ({ k: String(x.k), nom: x.nom, repere: x.repere || '' }));
+  if (JSON.stringify(l) === JSON.stringify(pistesDef)) return;
+  pistesDef = l; store.ecrire('pistes', pistesDef); majPretes();
+}
+const PRETES = {
+  metier: [['Classer par € par heure', 'Classe mes pistes de métier par euros par heure réellement travaillée, avec la source de chaque chiffre.'],
+    ['Le plus payé en le moins d\'heures', 'Quelle piste me rapporte le plus pour le moins d\'heures, principalement à distance ?'],
+    ['Tient avec 1 mois de marge ?', 'Quelles pistes tiennent avec au plus un mois sans revenu, et lesquelles dépassent ma marge ?'],
+    ['À vérifier d\'abord', 'Qu\'est-ce que je dois vérifier en premier avant de choisir une piste ?']],
+  futur: [['Mon métier, et comment ?', 'Quel est ton métier, et comment y es-tu arrivée ?']],
+  comite: [['Quelle profession ?', '/direct Je ne sais pas quelle profession pour ma vie.'],
+    ['Décision de métier', '/metier Quelle piste de métier choisir, selon mes critères ?'],
+    ['Concours de pitch', '/pitch']]
+};
+function pretesDuFil() {
+  const l = (PRETES[fil] || []).map(([nom, texte]) => ({ nom, texte, titre: texte }));
+  if (fil === 'futur') pistesDef.forEach(p => l.push({ nom: 'Piste ' + p.k + ' · ' + p.nom, titre: p.nom,
+    texte: 'Piste : ' + p.nom + ' — décris ma semaine type en 2031, mes heures, ce que je gagne à l\'heure et ce qui a failli m\'arrêter.' + (p.repere ? ' Repère : ' + p.repere : '') }));
+  return l;
+}
+function majPretes() {
+  let z = $('pretes');
+  if (!z) { z = document.createElement('div'); z.id = 'pretes'; z.setAttribute('role', 'group'); z.setAttribute('aria-label', 'Questions prêtes');
+    z.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; const q = pretesDuFil()[Number(b.dataset.i)]; if (q) expedier(q.texte, fil, nouvelId()); });
+    $('conv').insertBefore(z, document.querySelector('#conv > footer')); }
+  const l = pretesDuFil(), sig = fil + '|' + JSON.stringify(l.map(q => q.nom));
+  z.hidden = !l.length; if (z._sig === sig) return; z._sig = sig; z.textContent = '';
+  l.forEach((q, i) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.i = i; b.textContent = q.nom; b.title = q.titre; z.appendChild(b); });
+}
 let filAvantComite = 'general';   // d'où l'on est entré dans Comité (bouton « ‹ LIFE » de l'App téléphone)
 function choisirFil(id) {
   if (selection) sortirSelection();
@@ -780,7 +847,7 @@ function choisirFil(id) {
 function filCache() {   // bandeau « Moi dans 5 ans · Revenir à Général » quand le fil n'a pas de tuile
   const cache = FILS_CACHES.find(x => x[0] === fil); let z = $('filcache');
   if (!z) { z = document.createElement('div'); z.id = 'filcache'; z.setAttribute('role', 'note'); $('conv').insertBefore(z, $('conv').firstChild); }
-  z.hidden = !cache; document.body.classList.toggle('fil-cache', !!cache);
+  majPretes(); z.hidden = !cache; document.body.classList.toggle('fil-cache', !!cache);
   $('saisie').placeholder = fil === 'futur' ? 'Écris-toi, dans 5 ans…' : 'Écris à LIFE…';
   if (!cache) return; z.textContent = '';
   const t = document.createElement('b'); t.textContent = cache[1];
@@ -833,8 +900,8 @@ function afficherVues() {
   if (ouvMaint && sm !== sigMaint) { sigMaint = sm;
     const vm = $('vue-maintenance'); vm.textContent = ''; vm.appendChild(boutonRetour());
     if (!maint.length) vm.insertAdjacentHTML('beforeend', POLITIQUE.createHTML('<div class="vide"><strong>Rien à signaler</strong>Le rapport du système et ses alertes arrivent ici.</div>'));
-    else maint.slice(-10).forEach(m => vm.appendChild(carteSysteme(m)));
-    vm.scrollTop = vm.scrollHeight; }
+    else maint.slice(-10).forEach(m => vm.appendChild(carteSysteme(m, true)));
+    vm.scrollTop = vm.scrollHeight; if (selection) marquerSelection(); }
 }
 
 // ---------- Cours (V.0.0.6.4) : cours de finance et d'IA, à lire dans LIFE ----------
@@ -935,7 +1002,7 @@ function coursRendre() {
   const ls = v.querySelector('.cr-liste'); if (ls) ls.scrollTop = defil;
   if (aFocus) { const f = [...v.querySelectorAll('[data-cr]')].find(e => e.dataset.cr === aFocus); if (f) f.focus({ preventScroll: true }); }
 }
-const PLACEHOLDERS = { experts: 'Ta question — ou « notaire : … » pour un expert précis', comite: 'Ta décision à prendre — /direct, /fiche, /vite, /comite', brainstorm: 'Un besoin, une idée : je pars dans tous les sens' };
+const PLACEHOLDERS = { metier: 'Une piste, un tarif, une offre : je juge d\'abord € par heure, heures et distance', experts: 'Ta question — ou « notaire : … » pour un expert précis', comite: 'Ta décision à prendre — /direct, /fiche, /vite, /comite', brainstorm: 'Un besoin, une idée : je pars dans tous les sens' };
 function afficher() {
   const vueAPart = enVueAPart();
   const p = PLACEHOLDERS[fil] || 'Écris à LIFE…'; if ($('saisie').placeholder !== p) $('saisie').placeholder = p;
@@ -1479,7 +1546,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.6.4';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.6.5';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

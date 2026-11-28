@@ -448,8 +448,8 @@ textarea:focus-visible, input:focus-visible { outline: 2px solid var(--trait); o
 }
 
 /* Sélection de plusieurs messages (14/10) : bulle choisie bien marquée, barre d'actions à la place du bandeau */
-#flux .bulle.choisie { outline: 3px solid var(--plein); outline-offset: 2px; }
-body.en-selection #flux .bulle[data-id] { cursor: pointer; }
+#flux .bulle.choisie, #vue-maintenance .bulle.choisie { outline: 3px solid var(--plein); outline-offset: 2px; }
+body.en-selection #flux .bulle[data-id], body.en-selection #vue-maintenance .bulle[data-id] { cursor: pointer; }
 #selbarre { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 10px); z-index: 9; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
   min-height: 48px; padding: 4px 4px 4px 16px; border: 1.5px solid var(--plein); border-radius: var(--r-m); background: var(--plein); color: var(--sur-plein);
   font: 500 var(--t-m)/1.35 var(--mono); box-shadow: var(--sh-2); }
@@ -463,6 +463,12 @@ body.en-selection #flux .bulle[data-id] { cursor: pointer; }
 #filcache { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 16px 0; padding: 6px 6px 6px 14px;
   border: 1.5px solid var(--plein); border-radius: var(--r-m); background: var(--plein); color: var(--sur-plein); font: 600 var(--t-m)/1.3 var(--mono); }
 #filcache[hidden] { display: none; }
+/* Questions prêtes (lot 2 « profession de vie ») : une rangée défilante au-dessus de la saisie */
+#pretes { display: flex; gap: 8px; margin: 0 16px 8px; padding: 0 0 2px; overflow-x: auto; flex: none; }
+#pretes[hidden] { display: none; }
+#pretes button { flex: none; max-width: 70vw; min-height: var(--cible); padding: 0 14px; border: 1.5px solid var(--trait); background: var(--surface); color: var(--encre);
+  border-radius: var(--r-p); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pretes button:active { background: var(--plein); color: var(--sur-plein); }
 #filcache button { flex: none; min-height: 40px; padding: 0 12px; border: 1.5px solid var(--sur-plein); border-radius: var(--r-p); background: none;
   color: var(--sur-plein); font: 600 var(--t-s) var(--mono); cursor: pointer; }
 

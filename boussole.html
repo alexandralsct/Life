@@ -16,7 +16,7 @@
 :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 body { margin: 0; }
 .retour-life { font: 600 14px var(--display); color: var(--encre); text-decoration: none; }
-/* Mise en page : une colonne de travail, deux onglets (Placement / Habitude), formulaire puis résultats.
+/* Mise en page : une colonne de travail, trois onglets (Placement / Habitude / Métier), formulaire puis résultats.
    Jetons repris de la charte des apps (apps/charte/jetons.css) : crème et bleu Klein, ombres décalées sans flou. */
 :root {
   --fond: #F5EEE2; --plateau: #FAF5EC; --surface: #FEFAF3;
@@ -110,6 +110,15 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
 .jours i.part { background: var(--trait-doux); }
 .ligne-choix { display: flex; gap: var(--e-3); align-items: end; flex-wrap: wrap; justify-content: space-between; }
 .ligne-choix label { min-width: 160px; }
+.voies { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--e-3); }
+.voie { background: var(--plateau); border: 1px solid var(--pale); border-radius: var(--r-s); padding: var(--e-3); display: grid; gap: var(--e-3); align-content: start; min-width: 0; }
+.voie .grille { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+td .puce { margin-left: var(--e-1); white-space: nowrap; }
+@media (max-width: 520px) {
+  #m-table th, #m-table td { padding: var(--e-2) 4px; font-size: var(--t-xs); }
+  #m-table th:first-child, #m-table td:first-child { white-space: normal; min-width: 6em; max-width: 7em; }
+  #m-table td .puce { display: block; margin: 2px 0 0; white-space: normal; text-align: center; }
+}
 @media (prefers-reduced-motion: no-preference) { .onglet, button { transition: background-color .15s, color .15s; } }
 </style>
 
@@ -117,12 +126,13 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
   <a class="retour-life" href="./">← Revenir à LIFE</a>
   <header>
     <h1>Boussole des choix</h1>
-    <p>Deux outils. <strong>Placement</strong> : ce qu'une somme peut devenir, en chiffres seulement. <strong>Habitude</strong> : ce qu'un geste répété, ou l'absence de décision, peut changer à ta vie, en positif et en négatif.</p>
+    <p>Trois outils. <strong>Placement</strong> : ce qu'une somme peut devenir, en chiffres seulement. <strong>Habitude</strong> : ce qu'un geste répété, ou l'absence de décision, peut changer à ta vie, en positif et en négatif. <strong>Métier</strong> : deux ou trois voies professionnelles que tu saisis, comparées en argent et en temps.</p>
   </header>
 
   <nav class="onglets" role="tablist" aria-label="Outils">
     <button class="onglet" role="tab" id="tab-placement" aria-controls="vue-placement" aria-selected="true">Placement</button>
     <button class="onglet" role="tab" id="tab-habitude" aria-controls="vue-habitude" aria-selected="false">Habitude</button>
+    <button class="onglet" role="tab" id="tab-metier" aria-controls="vue-metier" aria-selected="false">Métier</button>
   </nav>
 
   <!-- ================= OUTIL 1 : PLACEMENT ================= -->
@@ -244,6 +254,37 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
       <p class="pied">Information, pas un conseil de santé ni de finance. Aucun effet n'est inventé : la page n'affiche que ce que tu as écrit ou vérifié. Tes saisies restent dans ce navigateur.</p>
     </div>
   </section>
+
+  <!-- ================= OUTIL 3 : MÉTIER ================= -->
+  <section id="vue-metier" role="tabpanel" aria-labelledby="tab-metier" hidden style="display:grid;gap:var(--e-5)">
+    <div class="bloc">
+      <h2>Tes voies professionnelles</h2>
+      <p class="note"><span class="puce ex" id="m-exemple">Exemple</span> Toutes les valeurs affichées sont des exemples à remplacer par les tiennes. L'outil ne propose aucun revenu, aucune cotisation, aucun tarif ni aucun taux : il calcule ce que tu écris. Aucun objectif chiffré n'est imposé.</p>
+      <div class="grille">
+        <label for="m-duree">Durée comparée<select id="m-duree"><option value="10">10 ans</option><option value="30">30 ans</option></select></label>
+        <label for="m-nb">Nombre de voies<select id="m-nb"><option value="2">2 voies</option><option value="3">3 voies</option></select></label>
+        <label for="m-marge">Ta marge sans revenu (mois)<input id="m-marge" type="number" min="0" step="1" value="1" inputmode="numeric"></label>
+      </div>
+      <div class="voies" id="m-voies"></div>
+      <button class="discret" id="m-reinit" type="button" style="justify-self:start">Remettre les exemples</button>
+    </div>
+
+    <div class="bloc" aria-live="polite">
+      <h2>Ce que ça change, en argent et en temps</h2>
+      <div class="legende" id="m-legende"></div>
+      <div class="tableau"><svg id="m-graphe" viewBox="0 0 640 260" width="100%" role="img" aria-label="Courbe de l'argent net cumulé dans le temps pour chaque voie"></svg></div>
+      <div class="tableau"><table id="m-table"></table></div>
+      <div class="recit" id="m-recit"></div>
+    </div>
+
+    <div class="bloc">
+      <h2>Ce que disent les chiffres</h2>
+      <details><summary>Comment c'est calculé</summary><p class="note">Le net est le revenu moins les cotisations et prélèvements, moins les charges, tels que tu les saisis. Les heures sont celles que tu déclares : heures par semaine multipliées par les semaines travaillées. Les euros par heure sont le net divisé par les heures ; « en régime » prend la première année après le délai, « sur la durée » prend tout le cumul, heures d'avant le premier revenu comprises.</p></details>
+      <details><summary>Avant le premier revenu</summary><p class="note">Pendant le délai, aucun revenu, aucune cotisation et aucune charge ne sont comptés ; seules les heures d'avant le premier revenu le sont. Au-dessus de ta marge (un mois par défaut, modifiable), la voie reçoit la mention « au-delà de ta marge » ; elle n'est jamais retirée de la comparaison.</p></details>
+      <details><summary>Ce que l'outil ne fait pas</summary><p class="note">Il ne calcule ni cotisations ni impôts : ce sont tes montants. Il ne connaît aucun revenu futur, aucun tarif, aucun marché. Les montants sont en euros d'aujourd'hui, sans inflation ; l'évolution par an, facultative et à 0 par défaut, s'applique au revenu, aux cotisations et aux charges ensemble. Il ne classe pas les voies et ne recommande rien : les écarts décrivent tes saisies. Information, pas un conseil.</p></details>
+      <p class="pied">Tes saisies restent dans ce navigateur.</p>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -262,7 +303,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
 
   /* ---------- onglets ---------- */
   function montrer(nom) {
-    ['placement', 'habitude'].forEach(function (n) {
+    ['placement', 'habitude', 'metier'].forEach(function (n) {
       var actif = n === nom;
       $('tab-' + n).setAttribute('aria-selected', String(actif));
       $('vue-' + n).hidden = !actif;
@@ -272,6 +313,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
   }
   $('tab-placement').addEventListener('click', function () { montrer('placement'); });
   $('tab-habitude').addEventListener('click', function () { montrer('habitude'); });
+  $('tab-metier').addEventListener('click', function () { montrer('metier'); });
 
   /* ---------- outil 1 : calculs purs ---------- */
   // Valeur après n mois : capital C, versement mensuel M (fin de mois), taux annuel r, frais annuels f (fractions).
@@ -558,7 +600,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
     if (aVerif) rc.appendChild(el('p', null, aVerif + ' suggestion' + (aVerif > 1 ? 's' : '') + ' de Claude en attente de vérification, non comptée' + (aVerif > 1 ? 's' : '') + '.'));
   }
 
-  function tout() { calculPlacement(); var ch = chiffresHabitude(); rendreEffets(); bilan(ch); }
+  function tout() { calculPlacement(); var ch = chiffresHabitude(); rendreEffets(); bilan(ch); rendreMetier(); }
 
   $('e-ajouter').addEventListener('click', function () {
     var texte = $('e-texte').value.trim(), err = $('e-erreur');
@@ -569,7 +611,10 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
     $('e-texte').value = ''; $('e-source').value = ''; sauver(); tout();
   });
 
-  document.querySelectorAll('input, select').forEach(function (i) { i.addEventListener('input', function () { $('p-exemple').hidden = true; tout(); }); });
+  document.querySelectorAll('input, select').forEach(function (i) { i.addEventListener('input', function () {
+    if (/^m-/.test(i.id)) { $('m-exemple').hidden = true; sauverMetier(); } else $('p-exemple').hidden = true;
+    tout();
+  }); });
 
   /* ---------- suggestions de Claude (capacité « sample ») ---------- */
   var iaBloc = $('ia-bloc'); iaBloc.hidden = true;
@@ -609,11 +654,176 @@ details summary { cursor: pointer; font-weight: 600; color: var(--encre); }
     });
   });
 
+  /* ---------- outil 3 : métier ---------- */
+  /* >>> calculs métier (purs, sans page : testés par tests/test_boussole_metier.py) */
+  function nombre(x, repli) { var v = typeof x === 'number' ? x : parseFloat(x); return isFinite(v) ? v : repli; }
+  // Une voie sur `ans` années : tout vient de la saisie. Mois 1 à `delai` : aucun revenu, aucune cotisation, aucune charge,
+  // seulement les heures d'avant le premier revenu ; ensuite le revenu, les cotisations et les charges de l'année,
+  // multipliés chaque année par (1 + évolution).
+  function calculVoie(v, ans) {
+    var rev = Math.max(0, nombre(v.revenu, 0)), cot = Math.max(0, nombre(v.cotis, 0)), chg = Math.max(0, nombre(v.charges, 0));
+    var hs = Math.max(0, nombre(v.heures, 0)), sem = Math.min(52, Math.max(0, nombre(v.semaines, 0)));
+    var hAv = Math.max(0, nombre(v.heuresAvant, 0)), delai = Math.max(0, Math.round(nombre(v.delai, 0)));
+    var g = Math.max(-0.99, nombre(v.evol, 0) / 100), total = Math.max(1, Math.round(ans * 12));
+    var brut = 0, cotis = 0, charges = 0, heures = 0, serie = [0];
+    for (var m = 1; m <= total; m++) {
+      if (m <= delai) heures += hAv * sem / 12;
+      else {
+        var k = Math.pow(1 + g, Math.floor((m - delai - 1) / 12));
+        brut += rev / 12 * k; cotis += cot / 12 * k; charges += chg / 12 * k; heures += hs * sem / 12;
+      }
+      serie.push(brut - cotis - charges);
+    }
+    var net = brut - cotis - charges, netAn = rev - cot - chg, heuresAn = hs * sem;
+    return { mois: total, delai: delai, debute: delai < total, serie: serie, brut: brut, cotis: cotis, charges: charges, net: net, heures: heures,
+      netParHeure: heures > 0 ? net / heures : null,
+      regime: { netAn: netAn, netMois: netAn / 12, heuresAn: heuresAn, netParHeure: heuresAn > 0 ? netAn / heuresAn : null } };
+  }
+  // « Au-delà de ta marge » : strictement au-dessus de la marge (un mois de marge : un délai d'un mois reste dans la marge).
+  function auDela(delai, marge) { return Math.max(0, Math.round(nombre(delai, 0))) > Math.max(0, nombre(marge, 0)); }
+  // Ce que la voie `a` change par rapport à la voie `b` : net et heures cumulés (positif = `a` en a davantage).
+  function ecart(a, b) { return { net: a.net - b.net, heures: a.heures - b.heures }; }
+  /* <<< fin calculs métier */
+
+  var CHAMPS_VOIE = [
+    { k: 'nom', t: 'Nom de la voie', type: 'text' },
+    { k: 'revenu', t: 'Revenu par an, avant cotisations (€)', step: 1000 },
+    { k: 'cotis', t: 'Cotisations et prélèvements par an (€)', step: 500 },
+    { k: 'charges', t: 'Charges professionnelles par an (€)', step: 500 },
+    { k: 'heures', t: 'Heures par semaine', step: 1 },
+    { k: 'semaines', t: 'Semaines travaillées par an', step: 1, max: 52 },
+    { k: 'delai', t: 'Mois avant le premier revenu', step: 1 },
+    { k: 'heuresAvant', t: 'Heures par semaine avant le premier revenu', step: 1 },
+    { k: 'evol', t: 'Évolution du revenu par an (%), facultatif', step: 0.5, neg: true }
+  ];
+  // Valeurs d'exemple, à remplacer (la page les marque « Exemple » tant que rien n'est modifié).
+  function exemplesMetier() {
+    return { duree: 10, nb: 2, marge: 1, voies: [
+      { nom: 'Voie A', revenu: 48000, cotis: 14000, charges: 2000, heures: 35, semaines: 45, delai: 0, heuresAvant: 35, evol: 0 },
+      { nom: 'Voie B', revenu: 72000, cotis: 20000, charges: 6000, heures: 45, semaines: 46, delai: 3, heuresAvant: 30, evol: 0 },
+      { nom: 'Voie C', revenu: 90000, cotis: 24000, charges: 9000, heures: 30, semaines: 40, delai: 6, heuresAvant: 40, evol: 0 }] };
+  }
+  var metier = exemplesMetier(), metierPerso = false;
+  try {
+    var sm = JSON.parse(localStorage.getItem(CLE + '-metier') || 'null');
+    if (sm && Array.isArray(sm.voies) && sm.voies.length === 3) { metier = sm; metierPerso = true; }
+  } catch (e) {}
+  function sauverMetier() { try { localStorage.setItem(CLE + '-metier', JSON.stringify(lireMetier())); } catch (e) {} }
+
+  function remplirMetier(m) {
+    $('m-duree').value = String(m.duree === 30 ? 30 : 10); $('m-nb').value = String(m.nb === 3 ? 3 : 2);
+    $('m-marge').value = String(nombre(m.marge, 1));
+    m.voies.forEach(function (v, i) { CHAMPS_VOIE.forEach(function (c) { $('m-' + i + '-' + c.k).value = v[c.k] === undefined || v[c.k] === null ? '' : String(v[c.k]); }); });
+  }
+  function lireMetier() {
+    return { duree: parseInt($('m-duree').value, 10) === 30 ? 30 : 10, nb: parseInt($('m-nb').value, 10) === 3 ? 3 : 2, marge: nombre($('m-marge').value, 1),
+      voies: [0, 1, 2].map(function (i) { var v = {}; CHAMPS_VOIE.forEach(function (c) { var x = $('m-' + i + '-' + c.k).value; v[c.k] = c.type === 'text' ? x : (x === '' ? '' : nombre(x, 0)); }); return v; }) };
+  }
+  (function construireFormulaire() {
+    var conteneur = $('m-voies');
+    [0, 1, 2].forEach(function (i) {
+      var d = el('div', { class: 'voie', id: 'm-voie-' + i }); d.appendChild(el('h3', null, 'Voie ' + 'ABC'[i]));
+      var g = el('div', { class: 'grille' });
+      CHAMPS_VOIE.forEach(function (c) {
+        var id = 'm-' + i + '-' + c.k, l = el('label', { for: id }, c.t);
+        var inp = el('input', c.type === 'text' ? { id: id, type: 'text', maxlength: '40', style: 'font-family:var(--display)' }
+          : { id: id, type: 'number', step: String(c.step), inputmode: 'decimal' });
+        if (c.type !== 'text' && !c.neg) inp.setAttribute('min', '0');
+        if (c.max) inp.setAttribute('max', String(c.max));
+        // les champs des voies naissent après l'écouteur général ci-dessus : ils ont le leur
+        inp.addEventListener('input', function () { $('m-exemple').hidden = true; sauverMetier(); tout(); });
+        l.appendChild(inp); g.appendChild(l);
+      });
+      d.appendChild(g); conteneur.appendChild(d);
+    });
+    remplirMetier(metier); $('m-exemple').hidden = metierPerso;
+    $('m-reinit').addEventListener('click', function () { remplirMetier(exemplesMetier()); $('m-exemple').hidden = false; try { localStorage.removeItem(CLE + '-metier'); } catch (e) {} tout(); });
+  })();
+
+  function rendreMetier() {
+    var m = lireMetier(), nb3 = m.nb === 3, ans = m.duree, marge = Math.max(0, m.marge);
+    [0, 1, 2].forEach(function (i) { $('m-voie-' + i).hidden = i === 2 && !nb3; });
+    var voies = m.voies.slice(0, m.nb).map(function (v, i) {
+      return { nom: (v.nom || '').trim() || 'Voie ' + 'ABC'[i], r: calculVoie(v, ans), c: COULEURS[i] };
+    });
+    function en(v) { return v === null ? '—' : eur.format(v) + ' / h'; }
+    function duree(mois) { return mois === 0 ? 'aucun délai' : mois + ' mois'; }
+
+    var lg = $('m-legende'); lg.textContent = '';
+    voies.forEach(function (v) { var s = el('span', null, v.nom); s.style.setProperty('--c', v.c); lg.appendChild(s); });
+
+    var lignes = [
+      ['Revenu cumulé', function (r) { return eur.format(r.brut); }],
+      ['Cotisations et prélèvements cumulés', function (r) { return eur.format(r.cotis); }],
+      ['Charges cumulées', function (r) { return eur.format(r.charges); }],
+      ['Net cumulé', function (r) { return eur.format(r.net); }],
+      ['Heures cumulées', function (r) { return ent.format(r.heures) + ' h'; }],
+      ['Net par heure, sur la durée', function (r) { return en(r.netParHeure); }],
+      ['Net par mois, en régime', function (r) { return r.debute ? eur.format(r.regime.netMois) : '—'; }],
+      ['Heures par an, en régime', function (r) { return r.debute ? ent.format(r.regime.heuresAn) + ' h' : '—'; }],
+      ['Net par heure, en régime', function (r) { return r.debute ? en(r.regime.netParHeure) : '—'; }],
+      ['Délai avant le premier revenu', function (r) { return duree(r.delai); }]
+    ];
+    var t = $('m-table'); t.textContent = '';
+    var tr = el('tr'); tr.appendChild(el('th', null, 'Sur ' + ans + ' ans'));
+    voies.forEach(function (v) { tr.appendChild(el('th', null, v.nom)); });
+    var th = el('thead'); th.appendChild(tr); t.appendChild(th);
+    var tb = el('tbody');
+    lignes.forEach(function (l, k) {
+      var r = el('tr'); r.appendChild(el('td', null, l[0]));
+      voies.forEach(function (v) {
+        var td = el('td', { class: 'n' }, l[1](v.r));
+        if (k === lignes.length - 1 && auDela(v.r.delai, marge)) td.appendChild(el('span', { class: 'puce ex' }, 'au-delà de ta marge'));
+        r.appendChild(td);
+      });
+      tb.appendChild(r);
+    });
+    t.appendChild(tb);
+
+    // graphe : argent net cumulé mois par mois
+    var g = $('m-graphe'); g.textContent = '';
+    var W = Math.max(300, g.parentNode.clientWidth || 640), H = 260, gx = 64, gd = 16, gh = 14, gb = 30, N = ans;
+    var haut = 1, bas = 0;
+    voies.forEach(function (v) { v.r.serie.forEach(function (x) { if (x > haut) haut = x; if (x < bas) bas = x; }); });
+    var pas = Math.pow(10, Math.floor(Math.log10(haut - bas))), etendue = haut - bas;
+    if (etendue / pas > 6) pas *= 2; if (etendue / pas < 3) pas /= 2;
+    var vmax = Math.ceil(haut / pas) * pas, vmin = Math.floor(bas / pas) * pas;
+    function X(mo) { return gx + (W - gx - gd) * mo / (N * 12); }
+    function Y(v) { return gh + (H - gh - gb) * (1 - (v - vmin) / (vmax - vmin)); }
+    g.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    for (var val = vmin; val <= vmax + 1e-9; val += pas) {
+      svgEl(g, 'line', { x1: gx, x2: W - gd, y1: Y(val), y2: Y(val), stroke: val === 0 ? 'var(--trait-doux)' : 'var(--pale)', 'stroke-width': 1 });
+      svgEl(g, 'text', { x: gx - 6, y: Y(val) + 4, 'text-anchor': 'end' }, Math.abs(val) >= 1e6 ? dec1.format(val / 1e6) + ' M€' : ent.format(val / 1000) + ' k€');
+    }
+    var pasAn = N <= 10 ? (W < 480 ? 5 : 1) : (W < 480 ? 10 : 5);
+    for (var a = 0; a <= N; a += pasAn) svgEl(g, 'text', { x: X(a * 12), y: H - 10, 'text-anchor': a + pasAn > N ? 'end' : a === 0 ? 'start' : 'middle' }, a + ' an' + (a > 1 ? 's' : ''));
+    voies.forEach(function (v) {
+      svgEl(g, 'path', { d: v.r.serie.map(function (x, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(x).toFixed(1); }).join(' '), fill: 'none', stroke: v.c, 'stroke-width': 2.5 });
+      svgEl(g, 'circle', { cx: X(N * 12), cy: Y(v.r.net), r: 4, fill: v.c });
+    });
+
+    // phrases : les chiffres de chaque voie, puis les écarts entre voies
+    var rc = $('m-recit'); rc.textContent = '';
+    voies.forEach(function (v) {
+      var p = v.nom + ' : sur ' + ans + ' ans, ' + eur.format(v.r.net) + ' nets pour ' + ent.format(v.r.heures) + ' heures' +
+        (v.r.netParHeure === null ? '.' : ', soit ' + eur.format(v.r.netParHeure) + ' nets par heure.');
+      if (!v.r.debute) p += ' Le premier revenu arrive après la durée comparée.';
+      rc.appendChild(el('p', null, p));
+      if (auDela(v.r.delai, marge)) rc.appendChild(el('p', { class: 'alerte douce' }, v.nom + ' : ' + duree(v.r.delai) + ' avant le premier revenu, au-delà de ta marge de ' + marge + ' mois.'));
+    });
+    for (var i = 0; i < voies.length; i++) for (var j = i + 1; j < voies.length; j++) {
+      var e = ecart(voies[i].r, voies[j].r);
+      rc.appendChild(el('p', null, voies[i].nom + ' par rapport à ' + voies[j].nom + ' : ' + (e.net >= 0 ? '+' : '−') + eur.format(Math.abs(e.net)) + ' de net cumulé, ' +
+        (e.heures >= 0 ? '+' : '−') + ent.format(Math.abs(e.heures)) + ' heures.'));
+    }
+    rc.appendChild(el('p', { class: 'pied' }, 'Ces écarts décrivent tes saisies, pas un conseil.'));
+  }
+
   var minuterie; window.addEventListener('resize', function () { clearTimeout(minuterie); minuterie = setTimeout(tout, 150); });
-  // #habitude ou #placement dans l'adresse ouvre l'onglet voulu (liens depuis Ma carte de vie) ; sinon le dernier onglet utilisé
+  // #habitude, #placement ou #metier dans l'adresse ouvre l'onglet voulu (liens depuis Ma carte de vie) ; sinon le dernier onglet utilisé
   var ancre = (location.hash || '').slice(1);
-  if (ancre === 'habitude' || ancre === 'placement') montrer(ancre);
-  else { try { var o = localStorage.getItem(CLE + '-onglet'); if (o === 'habitude') montrer('habitude'); } catch (e) {} }
+  if (ancre === 'habitude' || ancre === 'placement' || ancre === 'metier') montrer(ancre);
+  else { try { var o = localStorage.getItem(CLE + '-onglet'); if (o === 'habitude' || o === 'metier') montrer(o); } catch (e) {} }
   tout();
 })();
 </script>
