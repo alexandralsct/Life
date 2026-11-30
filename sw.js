@@ -1,5 +1,5 @@
 // LIFE — service worker : l'app s'ouvre même hors ligne (coquille en cache). Les messages ne passent jamais par le cache.
-const CACHE = 'life-V.0.0.6.6';   // un chiffre par position (règle de la propriétaire, 13/10) ; changer cette valeur à chaque version (avec VERSION dans app.js) : les appareils se mettent à jour d'eux-mêmes
+const CACHE = 'life-V.0.0.6.7';   // un chiffre par position (règle de la propriétaire, 13/10) ; changer cette valeur à chaque version (avec VERSION dans app.js) : les appareils se mettent à jour d'eux-mêmes
 const COQUILLE = ['./', 'index.html', 'boussole.html', 'app.js', 'app.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'qr.js', 'connexion.js', 'connexion.css',
   'fonts/instrument-sans.woff2', 'fonts/plex-mono-400.woff2', 'fonts/plex-mono-400-italique.woff2', 'fonts/plex-mono-500.woff2',
   'fonts/plex-mono-600.woff2', 'fonts/plex-mono-700.woff2'];
@@ -10,8 +10,8 @@ const COQUILLE = ['./', 'index.html', 'boussole.html', 'app.js', 'app.css', 'man
 const EMPREINTES = {
   'index.html': '1c7b89d064b6e1487d818bd698e07af62ae9cc65e30b7e0f5167243ee22ae67b',
   'boussole.html': '026e66e4528b216e772f2fa5377c4a77416fe393897483d5f642d71cf752ea66',
-  'app.js': 'f0945619dfad0b026eccb001ae126ad30bcc393f19a19b680232d6893b86fecd',
-  'app.css': 'fda94fa770498bc154b5a9ef7c7fde595dd4156b09536089b4bb27210d30ea24',
+  'app.js': 'fd71ee0e5c1cd3427d4f6c15b1016972edcd9e80341c169b4d67949df46ee049',
+  'app.css': 'f454ed84b8ecc495a012435ad55f20136b7ad3c20eee9de69226158470360c70',
   'manifest.webmanifest': '59b243d98715d5a854c578e49a063b4896d74b9792ba1152c07ff43deeaf7223',
   'icon.svg': '3db4a287148a7d8bb77418ca5408d217a967804f150eca013b5a03f9e39f3d35',
   'icon-192.png': 'e99334a6b4cec7dfd82972c3cdda40bd6506d80abb1ab6d24dcc60edde6c0ffd',

@@ -18,7 +18,7 @@ function maquette() {
 const fams = p => p.$$eval('.cr-fam', l => l.map(b => b.textContent));
 const titres = p => p.$$eval('.cr-item strong', l => l.map(e => e.textContent));
 
-export const tests = [{ nom: 'Cours : une famille par sujet (patrimoine, bitcoin, méthodes…), onglets vides masqués, famille inconnue dans Finance', f: async ({ nav, st, profil, verif }) => {
+export const tests = [{ nom: 'Cours : une famille par sujet (patrimoine, bitcoin, méthodes…), onglets vides masqués, famille inconnue dans Finance', f: async ({ nav, st, profil, verif, tel }) => {
   const A = await ouvrir(nav, st, profil, maquette()), p = A.page;
   await p.evaluate(() => document.getElementById('cours').click());
   await attendre(() => p.evaluate(() => document.querySelectorAll('.cr-item').length > 0));
@@ -29,9 +29,16 @@ export const tests = [{ nom: 'Cours : une famille par sujet (patrimoine, bitcoin
   verif((await titres(p)).join() === 'Le démembrement,La SCI', 'Patrimoine : ses deux cours, du plus récent au plus ancien', await titres(p));
   verif((await p.$eval('.cr-liste', e => e.getAttribute('aria-label'))) === 'Cours de patrimoine', 'liste nommée pour le lecteur d\'écran');
   await p.evaluate(() => document.querySelector('.cr-fam[data-famille="methodes"]').click());
+  await p.waitForTimeout(150);
+  verif(await p.evaluate(() => { const g = document.querySelector('.cr-onglets'), s = g.querySelector('[aria-pressed="true"]').getBoundingClientRect(), r = g.getBoundingClientRect(); return s.left >= r.left - 1 && s.right <= r.right + 1; }), 'l\'onglet choisi est toujours visible dans la rangée');
   verif((await titres(p)).join() === 'La revue de semaine', 'Méthodes : famille reconnue même écrite en majuscules');
   await p.evaluate(() => document.querySelector('.cr-item').click());
   verif(await attendre(() => p.evaluate(() => /Cours de méthodes de travail/.test((document.querySelector('.cr-meta') || {}).textContent || ''))), 'la fiche du cours nomme sa famille');
   verif(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'les onglets ne font pas déborder la page');
+  // V.0.0.6.7 : téléphone : une seule rangée compacte qui défile ; ordinateur : inchangé
+  const o = await p.evaluate(() => { const g = document.querySelector('.cr-onglets'), r = g.getBoundingClientRect(), t = document.querySelector('.cr-tete').getBoundingClientRect(), b = [...g.children].map(x => x.getBoundingClientRect());
+    return { h: Math.round(r.height), tete: Math.round(t.height), rangs: new Set(b.map(x => Math.round(x.top))).size, defile: g.scrollWidth > g.clientWidth + 1, hb: Math.round(b[0].height) }; });
+  if (tel) verif(o.rangs === 1 && o.h <= 40 && o.tete <= 110 && o.hb >= 32, 'téléphone : onglets sur une seule rangée compacte (' + o.h + ' px), en-tête de la vue ≤ 110 px (' + o.tete + ' px)', o);
+  else if (await p.evaluate(() => matchMedia('(min-width: 900px) and (pointer: fine)').matches)) verif(await p.evaluate(() => getComputedStyle(document.querySelector('.cr-onglets')).flexWrap === 'wrap' && getComputedStyle(document.querySelector('.cr-tete')).display === 'flex'), 'ordinateur : mise en page des onglets inchangée', o);
   await A.ctx.close();
 } }];

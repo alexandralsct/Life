@@ -959,7 +959,7 @@ const MSG_COURS = { indispo: 'Les cours ne sont pas encore disponibles : le serv
 function coursRendre() {
   const v = $('vue-cours'); if (!v) return;
   const ouvert = document.body.classList.contains('cours'); if (!ouvert) return;
-  const avantListe = v.querySelector('.cr-liste'), defil = avantListe ? avantListe.scrollTop : 0, aFocus = v.contains(document.activeElement) ? document.activeElement.dataset && document.activeElement.dataset.cr : '';
+  const avantListe = v.querySelector('.cr-liste'), defil = avantListe ? avantListe.scrollTop : 0, avantOng = v.querySelector('.cr-onglets'), defilOng = avantOng ? avantOng.scrollLeft : null, aFocus = v.contains(document.activeElement) ? document.activeElement.dataset && document.activeElement.dataset.cr : '';
   v.textContent = ''; v.classList.toggle('lecture', cr.lecture);
   const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
   const onglets = coursEl('div', 'cr-onglets'); onglets.setAttribute('role', 'group'); onglets.setAttribute('aria-label', 'Famille de cours');
@@ -973,6 +973,8 @@ function coursRendre() {
     onglets.appendChild(b);
   });
   tete.appendChild(onglets);
+  // V.0.0.6.7 : la rangée d'onglets défile de côté sur le téléphone : on garde sa position, sinon on montre l'onglet choisi
+  requestAnimationFrame(() => { if (defilOng !== null) onglets.scrollLeft = defilOng; const s = onglets.querySelector('[aria-pressed="true"]'); if (s) { const g = s.offsetLeft - onglets.offsetLeft, d = g + s.offsetWidth; if (g < onglets.scrollLeft || d > onglets.scrollLeft + onglets.clientWidth) onglets.scrollLeft = Math.max(0, g - 16); } });
   const maj = coursEl('button', 'cr-maj', cr.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = cr.charge; maj.onclick = coursCharger; tete.appendChild(maj);
   v.appendChild(tete);
   if (cr.etat !== 'ok' && cr.etat !== 'vide') {
@@ -1554,7 +1556,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.6.6';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.6.7';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

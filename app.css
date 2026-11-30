@@ -196,6 +196,16 @@ body.brief main, body.maintenance main, body.cours main { display: none; }
 .cr-fam[aria-pressed="true"], .cr-lu[aria-pressed="true"] { background: var(--plein); color: var(--sur-plein); }
 .cr-maj { margin-left: auto; font-weight: 500; border-color: var(--trait-doux); }
 .cr-maj:disabled { opacity: .6; cursor: default; }
+/* V.0.0.6.7, APP TÉLÉPHONE (demande du 30/11 : les onglets des familles prenaient toute la place) : une seule rangée de petites
+   pastilles qui défile de côté ; « Conversation » et « Actualiser » sur la même ligne au-dessus. L'app ordinateur ne change pas. */
+@media (max-width: 899px), (pointer: coarse), (pointer: none) {
+  .cr-tete { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 8px; }
+  .cr-tete .retour { grid-row: 1; grid-column: 1; }
+  .cr-maj { grid-row: 1; grid-column: 2; margin-left: 0; min-height: 36px; padding: 0 12px; font-size: var(--t-s); }
+  .cr-onglets { grid-row: 2; grid-column: 1 / -1; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; gap: 6px; padding: 2px 0; }
+  .cr-onglets::-webkit-scrollbar { display: none; }
+  .cr-fam { flex: none; min-height: 34px; padding: 0 12px; font-size: var(--t-s); white-space: nowrap; }
+}
 .cr-note, .cr-choisir, .cr-vide { margin: 0; padding: 12px 14px; border: 1.5px dashed var(--trait-doux); border-radius: var(--r-m); color: var(--texte); font: var(--t-m)/20px var(--mono); }
 .cr-vide { list-style: none; }
 .cr-corps { flex: 1; min-height: 0; display: flex; flex-direction: column; }
