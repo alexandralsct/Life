@@ -191,7 +191,7 @@ body.brief main, body.maintenance main, body.cours main { display: none; }
 /* Cours (V.0.0.6.3) : téléphone = la liste, puis la lecture en plein écran avec retour ; ordinateur (plus bas) = liste à gauche, cours à droite */
 #vue-cours { gap: 10px; }
 .cr-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.cr-onglets { display: flex; gap: 6px; }
+.cr-onglets { display: flex; gap: 6px; flex-wrap: wrap; }   /* V.0.0.6.6 : jusqu'à 7 familles, elles passent à la ligne */
 .cr-fam, .cr-maj, .cr-lu { min-height: var(--cible); padding: 0 16px; border: 1.5px solid var(--trait); border-radius: var(--r-p); background: var(--surface); color: var(--encre); font: 600 var(--t-m) var(--display); cursor: pointer; }
 .cr-fam[aria-pressed="true"], .cr-lu[aria-pressed="true"] { background: var(--plein); color: var(--sur-plein); }
 .cr-maj { margin-left: auto; font-weight: 500; border-color: var(--trait-doux); }

@@ -4,7 +4,8 @@ import { fauxServeur, ouvrir, ls, pause, TEL, ORDI } from './outils.mjs';
 
 // Disposition de référence mesurée sur la V.0.0.28 (avant les corrections) : elle ne doit pas bouger d'un pixel.
 // 14/10 : hauteur de la conversation (« main ») remise à jour, 1 à 2 px de moins depuis la charte de la V.0.0.3.9 ; tuiles et en-tête inchangés.
-// V.0.0.6.x : le fil « Coach » s'ajoute en 11e tuile (nouvelle ligne sur téléphone : ⌄, loupe et conversation descendent d'une ligne) ; les 10 premières tuiles n'ont pas bougé.
+// V.0.0.6.6 : référence mise à jour pour la 11e tuile « Métier » (ajoutée en V.0.0.6.5) : les 10 tuiles d'avant n'ont pas bougé ;
+// téléphone : la tuile ouvre une 3e rangée, ⌄, loupe et conversation descendent d'une rangée (77 px) ; ordinateur : une ligne de plus.
 const REF = {"tel_grille":{"tuiles":[[16,72,70,70],[94,72,70,70],[171,72,70,70],[249,72,70,70],[326,72,70,70],[16,150,70,70],[94,150,70,70],[171,150,70,70],[249,150,70,70],[326,150,70,70],[16,228,70,70]],"plier":[183,309,46,20],"chercher":[368,305,28,28],"entete":[[227,10,40,40],[270,10,40,40],[313,10,40,40],[356,10,40,40]],"main":[0,341,412,510]},"tel_replie":{"tuiles":[[16,64,33,33],[55,64,33,33],[93,64,33,33],[132,64,33,33],[170,64,33,33],[209,64,33,33],[248,64,33,33],[286,64,33,33],[325,64,33,33],[363,64,33,33],[16,103,33,33]],"plier":[183,142,46,20],"chercher":[368,138,28,28],"entete":[[227,10,40,40],[270,10,40,40],[313,10,40,40],[356,10,40,40]],"main":[0,174,412,677]},"petit_grille":{"tuiles":[[16,58,61,54],[83,58,61,54],[150,58,61,54],[216,58,61,54],[283,58,61,54],[16,118,61,54],[83,118,61,54],[150,118,61,54],[216,118,61,54],[283,118,61,54],[16,178,61,54]],"plier":[157,236,46,20],"chercher":[316,232,28,28],"entete":[[175,6,40,40],[218,6,40,40],[261,6,40,40],[304,6,40,40]],"main":[0,268,360,311]},"petit_replie":{"tuiles":[[16,58,27,27],[49,58,27,27],[83,58,27,27],[116,58,27,27],[150,58,27,27],[183,58,27,27],[216,58,27,27],[250,58,27,27],[283,58,27,27],[317,58,27,27],[16,92,27,27]],"plier":[157,125,46,20],"chercher":[316,121,28,28],"entete":[[175,6,40,40],[218,6,40,40],[261,6,40,40],[304,6,40,40]],"main":[0,157,360,423]},"ordi_grille":{"tuiles":[[144,138,240,40],[144,182,240,40],[144,226,240,40],[144,270,240,40],[144,314,240,40],[144,358,240,40],[144,402,240,40],[144,446,240,40],[144,490,240,40],[144,534,240,40],[144,578,240,40]],"plier":[0,0,0,0],"chercher":[144,86,240,40],"entete":[[952,24,40,40],[1000,24,40,40],[1048,24,40,40],[1096,24,40,40]],"main":[409,85,718,619]}};
 
 // Dessin VISIBLE de chaque élément : la boîte, moins ce que la cible tactile ajoute autour (::before tracé à l'intérieur,
@@ -46,7 +47,7 @@ export const tests = [
       const cle = nom + (plie ? '_replie' : '_grille'), m = await mesurer(A.page);
       const { entete, boites, ...reste } = m, { entete: entRef, ...resteRef } = REF[cle];
       verif(boites.length === 7 && boites.every(([w, h]) => w >= 44 && h >= 44), cle + ' : ronds de l\'en-tête, ⌄ et loupe sont des cibles de 44 px au moins (boîte de l\'élément)', boites);
-      verif(JSON.stringify(reste) === JSON.stringify(resteRef), cle + ' : tuiles, ⌄, loupe et conversation identiques à la V.0.0.28 (+ le fil Coach en 11e)', m);
+      verif(JSON.stringify(reste) === JSON.stringify(resteRef), cle + ' : tuiles, ⌄, loupe et conversation identiques à la V.0.0.28', m);
       // en-tête : mêmes ronds de 40 px, calés à droite comme avant ; écart porté de 3 à 4 px pour 44 px de zone chacun
       // V.0.0.6.3 : un bouton « Cours » s'ajoute à gauche des quatre autres (le dernier garde sa place, l'écart est de 44 px)
       verif(entete.length === 5 && entete.slice(1).every((e, i) => e[1] === entRef[i][1] && e[2] === 40 && e[3] === 40) && entete[4][0] === entRef[3][0]

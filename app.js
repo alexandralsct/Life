@@ -904,10 +904,16 @@ function afficherVues() {
     vm.scrollTop = vm.scrollHeight; if (selection) marquerSelection(); }
 }
 
-// ---------- Cours (V.0.0.6.4) : cours de finance et d'IA, à lire dans LIFE ----------
+// ---------- Cours (V.0.0.6.4) : cours à lire dans LIFE ; V.0.0.6.6 : une famille par sujet (demande du 29/11) ----------
 // Lecture seule ; seule écriture : la marque lu / non lu. Les textes reçus sont posés avec textContent, jamais en HTML.
 // Hors ligne : la liste et les derniers cours ouverts sont gardés sur l'appareil.
-const COURS_FAMILLES = [['finance', 'Finance'], ['ia', 'IA']];
+// Les 7 familles du serveur (scripts/cours_serveur.js) : chacune son onglet ; une famille sans cours n'a pas d'onglet,
+// sauf Finance et IA, toujours là. Une famille inconnue du serveur est rangée dans Finance (comme avant).
+const COURS_FAMILLES = [['finance', 'Finance', 'de finance'], ['ia', 'IA', 'd\'IA'], ['patrimoine', 'Patrimoine', 'de patrimoine'],
+  ['bitcoin', 'Bitcoin', 'sur le bitcoin'], ['entreprises', 'Entreprises', 'sur les entreprises'], ['methodes', 'Méthodes', 'de méthodes de travail'],
+  ['spirituel', 'Spirituel', 'de développement spirituel']];
+const coursFamille = f => COURS_FAMILLES.some(x => x[0] === f) ? f : 'finance';
+const coursDe = f => (COURS_FAMILLES.find(x => x[0] === f) || COURS_FAMILLES[0])[2];
 const COURS_PLACE = 120000;   // caractères de texte gardés hors ligne au plus (le plus ancien part d'abord)
 const cr = { liste: store.lire('cours', []), textes: store.lire('coursTextes', {}), famille: store.lire('coursFamille', 'finance'), sel: '', etat: 'vide', lecture: false, charge: false };
 const coursDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(d || ''); };
@@ -924,7 +930,7 @@ async function coursCharger() {
   try {
     const j = await appel({ action: 'cours', op: 'liste' }, { contrat: false });
     if (!Array.isArray(j.cours)) throw Object.assign(new Error('action inconnue'), { reponse: j });
-    cr.liste = j.cours.filter(c => c && c.id).map(c => ({ id: String(c.id), famille: c.famille === 'ia' ? 'ia' : 'finance', numero: c.numero, date: c.date, titre: String(c.titre || ''), lu: coursLu(c) ? 'oui' : '', dispo: c.dispo !== false }));
+    cr.liste = j.cours.filter(c => c && c.id).map(c => ({ id: String(c.id), famille: coursFamille(String(c.famille || '').toLowerCase()), numero: c.numero, date: c.date, titre: String(c.titre || ''), lu: coursLu(c) ? 'oui' : '', dispo: c.dispo !== false }));
     cr.etat = 'ok'; coursGarder();
   } catch (e) { cr.etat = coursEtatErreur(e); }
   cr.charge = false; coursRendre();
@@ -957,8 +963,10 @@ function coursRendre() {
   v.textContent = ''; v.classList.toggle('lecture', cr.lecture);
   const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
   const onglets = coursEl('div', 'cr-onglets'); onglets.setAttribute('role', 'group'); onglets.setAttribute('aria-label', 'Famille de cours');
+  if (!COURS_FAMILLES.some(([id]) => id === cr.famille && (id === 'finance' || id === 'ia' || cr.liste.some(c => c.famille === id)))) cr.famille = 'finance';
   COURS_FAMILLES.forEach(([id, nom]) => {
     const n = cr.liste.filter(c => c.famille === id), nl = n.filter(c => !coursLu(c)).length;
+    if (!n.length && id !== 'finance' && id !== 'ia') return;
     const b = coursEl('button', 'cr-fam', nom + (cr.liste.length ? ' (' + n.length + ')' : '')); b.type = 'button'; b.dataset.famille = id; b.setAttribute('aria-pressed', String(cr.famille === id));
     if (nl) { b.setAttribute('aria-label', nom + ', ' + n.length + ' cours, ' + nl + ' non lu' + (nl > 1 ? 's' : '')); }
     b.onclick = () => { cr.famille = id; store.ecrire('coursFamille', id, true); cr.sel = ''; cr.lecture = false; coursRendre(); };
@@ -971,7 +979,7 @@ function coursRendre() {
     const note = coursEl('p', 'cr-note', cr.liste.length ? (cr.etat === 'indispo' ? MSG_COURS.indispo : 'Hors ligne : la liste gardée sur cet appareil est affichée.') : MSG_COURS[cr.etat]); note.setAttribute('role', 'status'); v.appendChild(note);
   }
   const corps = coursEl('div', 'cr-corps'); v.appendChild(corps);
-  const liste = coursEl('ul', 'cr-liste'); liste.setAttribute('aria-label', 'Cours ' + (cr.famille === 'ia' ? 'd\'IA' : 'de finance'));
+  const liste = coursEl('ul', 'cr-liste'); liste.setAttribute('aria-label', 'Cours ' + coursDe(cr.famille));
   const lignes = cr.liste.filter(c => c.famille === cr.famille).sort((a, b) => String(b.date).localeCompare(String(a.date)) || (Number(b.numero) || 0) - (Number(a.numero) || 0));
   lignes.forEach(c => {
     const li = document.createElement('li'); const b = coursEl('button', 'cr-item' + (c.id === cr.sel ? ' sel' : '') + (coursLu(c) ? ' lu' : ''));
@@ -982,7 +990,7 @@ function coursRendre() {
     b.onclick = () => { cr.sel = c.id; cr.lecture = true; cr.erreurLecture = ''; coursRendre(); coursLire(c.id); const r = v.querySelector('.cr-lecture h2'); if (r) r.focus({ preventScroll: true }); };
     li.appendChild(b); liste.appendChild(li);
   });
-  if (!lignes.length && cr.etat !== 'indispo' && !(cr.etat === 'hors' && !cr.liste.length) && !cr.charge) liste.appendChild(coursEl('li', 'cr-vide', cr.etat === 'vide' ? '' : 'Aucun cours ' + (cr.famille === 'ia' ? 'd\'IA' : 'de finance') + ' pour l\'instant.'));
+  if (!lignes.length && cr.etat !== 'indispo' && !(cr.etat === 'hors' && !cr.liste.length) && !cr.charge) liste.appendChild(coursEl('li', 'cr-vide', cr.etat === 'vide' ? '' : 'Aucun cours ' + coursDe(cr.famille) + ' pour l\'instant.'));
   corps.appendChild(liste);
   const art = coursEl('article', 'cr-lecture'); art.setAttribute('aria-label', 'Lecture du cours'); const c = cr.liste.find(x => x.id === cr.sel);
   if (!c) art.appendChild(coursEl('p', 'cr-choisir', 'Choisis un cours dans la liste.'));
@@ -990,7 +998,7 @@ function coursRendre() {
     const retour = coursEl('button', 'retour cr-retour', 'Cours'); retour.type = 'button'; retour.setAttribute('aria-label', 'Retour à la liste des cours'); retour.onclick = () => { cr.lecture = false; coursRendre(); const b = v.querySelector('.cr-item.sel'); if (b) b.focus({ preventScroll: true }); };
     art.appendChild(retour);
     const h = coursEl('h2', '', c.titre || 'Sans titre'); h.tabIndex = -1; art.appendChild(h);
-    art.appendChild(coursEl('p', 'cr-meta', 'Cours ' + (c.famille === 'ia' ? 'd\'IA' : 'de finance') + ' · N° ' + (c.numero === undefined ? '?' : c.numero) + ' · ' + coursDate(c.date)));
+    art.appendChild(coursEl('p', 'cr-meta', 'Cours ' + coursDe(c.famille) + ' · N° ' + (c.numero === undefined ? '?' : c.numero) + ' · ' + coursDate(c.date)));
     const T = cr.textes[c.id];
     if (c.dispo === false) art.appendChild(coursEl('p', 'cr-note', 'Texte non conservé'));
     else if (T) art.appendChild(coursEl('div', 'cr-texte', T.texte));
@@ -1546,7 +1554,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.6.5';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.6.6';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au
