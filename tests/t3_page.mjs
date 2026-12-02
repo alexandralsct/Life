@@ -46,12 +46,13 @@ export const tests = [
       const A = await ouvrir(nav, st, { ...TEL, viewport: vp }, null, { chemin: '?demo', init: { grille2: !plie } });
       const cle = nom + (plie ? '_replie' : '_grille'), m = await mesurer(A.page);
       const { entete, boites, ...reste } = m, { entete: entRef, ...resteRef } = REF[cle];
-      verif(boites.length === 7 && boites.every(([w, h]) => w >= 44 && h >= 44), cle + ' : ronds de l\'en-tête, ⌄ et loupe sont des cibles de 44 px au moins (boîte de l\'élément)', boites);
+      verif(boites.length === 8 && boites.every(([w, h]) => w >= 44 && h >= 44), cle + ' : ronds de l\'en-tête, ⌄ et loupe sont des cibles de 44 px au moins (boîte de l\'élément)', boites);
       verif(JSON.stringify(reste) === JSON.stringify(resteRef), cle + ' : tuiles, ⌄, loupe et conversation identiques à la V.0.0.28', m);
       // en-tête : mêmes ronds de 40 px, calés à droite comme avant ; écart porté de 3 à 4 px pour 44 px de zone chacun
       // V.0.0.6.3 : un bouton « Cours » s'ajoute à gauche des quatre autres (le dernier garde sa place, l'écart est de 44 px)
-      verif(entete.length === 5 && entete.slice(1).every((e, i) => e[1] === entRef[i][1] && e[2] === 40 && e[3] === 40) && entete[4][0] === entRef[3][0]
-        && entete.every((e, i) => e[2] === 40 && e[3] === 40 && (!i || e[0] - entete[i - 1][0] === 44)), cle + ' : en-tête calé à droite, ronds de 40 px tous les 44 px (Cours + les quatre d\'avant)', entete);
+      // V.0.0.6.8 : un bouton « Veille finance » s'ajoute aussi (6 ronds) ; les quatre d'origine gardent leur place à droite
+      verif(entete.length === 6 && entete.slice(2).every((e, i) => e[1] === entRef[i][1] && e[2] === 40 && e[3] === 40) && entete[5][0] === entRef[3][0]
+        && entete.every((e, i) => e[2] === 40 && e[3] === 40 && (!i || e[0] - entete[i - 1][0] === 44)), cle + ' : en-tête calé à droite, ronds de 40 px tous les 44 px (Cours, Veille + les quatre d\'avant)', entete);
       const z = await zones(A.page);
       verif(z.cibles.every(([, w, h]) => w >= 44 && h >= 44), cle + ' : en-tête, ⌄ et loupe ont une zone tactile de 44 px au moins', z.cibles);
       verif(z.tuilesVolees === 0, cle + ' : aucune tuile n\'a perdu de surface tactile', z.tuilesVolees);
@@ -61,7 +62,7 @@ export const tests = [
   { nom: 'App ordinateur : colonne des fils inchangée (1280 px, souris)', profils: ['ordi'], f: async ({ nav, st, verif }) => {
     const A = await ouvrir(nav, st, ORDI, null, { chemin: '?demo' });
     const m = await mesurer(A.page);
-    const { boites, ...mm } = m; mm.entete = mm.entete.slice(1);   // V.0.0.6.3 : le bouton « Cours » s'ajoute à gauche, les quatre autres ne bougent pas
+    const { boites, ...mm } = m; mm.entete = mm.entete.slice(2);   /* V.0.0.6.8 : + « Veille finance » */   // V.0.0.6.3 : le bouton « Cours » s'ajoute à gauche, les quatre autres ne bougent pas
     verif(JSON.stringify(mm) === JSON.stringify(REF.ordi_grille), 'disposition identique à la V.0.0.28', mm);
     const z = await zones(A.page);
     verif(z.cibles.filter(c => c[0] !== 'plier').every(([, w, h]) => w >= 24 && h >= 24), 'cibles de 24 px au moins à la souris', z.cibles);

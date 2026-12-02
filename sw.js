@@ -1,5 +1,5 @@
 // LIFE — service worker : l'app s'ouvre même hors ligne (coquille en cache). Les messages ne passent jamais par le cache.
-const CACHE = 'life-V.0.0.6.7';   // un chiffre par position (règle de la propriétaire, 13/10) ; changer cette valeur à chaque version (avec VERSION dans app.js) : les appareils se mettent à jour d'eux-mêmes
+const CACHE = 'life-V.0.0.6.8';   // un chiffre par position (règle de la propriétaire, 13/10) ; changer cette valeur à chaque version (avec VERSION dans app.js) : les appareils se mettent à jour d'eux-mêmes
 const COQUILLE = ['./', 'index.html', 'boussole.html', 'app.js', 'app.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'qr.js', 'connexion.js', 'connexion.css',
   'fonts/instrument-sans.woff2', 'fonts/plex-mono-400.woff2', 'fonts/plex-mono-400-italique.woff2', 'fonts/plex-mono-500.woff2',
   'fonts/plex-mono-600.woff2', 'fonts/plex-mono-700.woff2'];
@@ -8,10 +8,10 @@ const COQUILLE = ['./', 'index.html', 'boussole.html', 'app.js', 'app.css', 'man
 // celle-ci. Ce fichier-ci n'est jamais dans le Cache Storage : personne ne peut changer ces empreintes depuis une page.
 // Recalculées par « node tests/empreintes.mjs » ; vérifiées par le garde-fou.
 const EMPREINTES = {
-  'index.html': '1c7b89d064b6e1487d818bd698e07af62ae9cc65e30b7e0f5167243ee22ae67b',
+  'index.html': 'b5d0a35cd97d00d64385b78e7daa7932947488b9340e3e38ce08daf7a9601be7',
   'boussole.html': '026e66e4528b216e772f2fa5377c4a77416fe393897483d5f642d71cf752ea66',
-  'app.js': 'fd71ee0e5c1cd3427d4f6c15b1016972edcd9e80341c169b4d67949df46ee049',
-  'app.css': 'f454ed84b8ecc495a012435ad55f20136b7ad3c20eee9de69226158470360c70',
+  'app.js': 'cec45d521fbf8eddb4ee994ffb37f4b3e69ae9c40aed38b6db76ba3f5df1d42f',
+  'app.css': '311a105278cca435b7e5289de8e4bc9dd82c68f4a155a998a1a55129ee4e1d47',
   'manifest.webmanifest': '59b243d98715d5a854c578e49a063b4896d74b9792ba1152c07ff43deeaf7223',
   'icon.svg': '3db4a287148a7d8bb77418ca5408d217a967804f150eca013b5a03f9e39f3d35',
   'icon-192.png': 'e99334a6b4cec7dfd82972c3cdda40bd6506d80abb1ab6d24dcc60edde6c0ffd',

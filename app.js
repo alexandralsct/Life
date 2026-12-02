@@ -47,12 +47,13 @@ const ICONES = {
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
 const $ = id => document.getElementById(id);
 // Brief et Maintenance : des vues à part ; quand l'une est ouverte, aucun fil n'est marqué actif.
-const VUES = ['brief', 'maintenance', 'cours'];
+const VUES = ['brief', 'maintenance', 'cours', 'veille'];
 const enVueAPart = () => VUES.some(v => document.body.classList.contains(v));
 function majVues() {
   $('brief').setAttribute('aria-pressed', String(document.body.classList.contains('brief')));
   $('maintenance').setAttribute('aria-pressed', String(document.body.classList.contains('maintenance')));
   $('cours').setAttribute('aria-pressed', String(document.body.classList.contains('cours')));
+  $('veille').setAttribute('aria-pressed', String(document.body.classList.contains('veille')));
 }
 function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conversation
   if (selection) sortirSelection();
@@ -61,6 +62,7 @@ function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conv
   VUES.forEach(v => document.body.classList.toggle(v, nom === v));
   majVues(); afficher();
   if (nom === 'cours') coursOuvrir();
+  if (nom === 'veille') veilleOuvrir();
   if (nom) { const r = $('vue-' + nom).querySelector('.retour'); if (r) r.focus({ preventScroll: true }); }
   else if (focusDedans) $(avant).focus({ preventScroll: true });   // le focus revient au bouton qui avait ouvert la vue
 }
@@ -1012,6 +1014,59 @@ function coursRendre() {
   const ls = v.querySelector('.cr-liste'); if (ls) ls.scrollTop = defil;
   if (aFocus) { const f = [...v.querySelectorAll('[data-cr]')].find(e => e.dataset.cr === aFocus); if (f) f.focus({ preventScroll: true }); }
 }
+// ---------- Veille finance (V.0.0.6.8) : les articles de finance de la semaine, avec leur source ----------
+// Lecture seule, information seulement : aucun conseil. Même contenu que la tuile « Veille finance » de Patrimoine (Ma carte
+// de vie). Les textes reçus sont posés avec textContent ; un lien n'est cliquable que s'il commence par https.
+// Hors ligne : la dernière liste reçue est gardée sur l'appareil.
+const vf = { donnees: store.lire('veilleFinance', null), etat: 'vide', charge: false };
+const vfPluriel = (n, un, plusieurs) => n + ' ' + (n > 1 ? plusieurs : un);
+async function veilleCharger() {
+  if (vf.charge) return; vf.charge = true; veilleRendre();
+  try {
+    const j = await appel({ action: 'veille_finance', op: 'liste' }, { contrat: false });
+    if (!Array.isArray(j.liste) || !j.resume) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    const t = x => String(x === undefined || x === null ? '' : x);
+    vf.donnees = {
+      jour: t(j.jour),
+      liste: j.liste.filter(a => a && a.titre).slice(0, 150).map(a => ({ id: t(a.id), date: t(a.date), titre: t(a.titre), source: t(a.source), niveau: t(a.niveau),
+        lien: /^https:\/\/[^\s]+$/.test(t(a.lien)) ? t(a.lien) : '', resume: t(a.resume).slice(0, 300), amf: a.amf === true })),
+      resume: { total: Number(j.resume.total) || 0, officielles: Number(j.resume.officielles) || 0, amf: Number(j.resume.amf) || 0,
+        sources: (Array.isArray(j.resume.sources) ? j.resume.sources : []).slice(0, 12).map(s => ({ nom: t(s && s.nom), nb: Number(s && s.nb) || 0 })) } };
+    store.ecrire('veilleFinance', vf.donnees, true); vf.etat = 'ok';
+  } catch (e) { vf.etat = coursEtatErreur(e); }
+  vf.charge = false; veilleRendre();
+}
+function veilleOuvrir() { veilleRendre(); veilleCharger(); }
+const MSG_VEILLE = { indispo: 'La veille finance n\'est pas encore disponible : le serveur ne la connaît pas encore.', hors: 'La veille finance n\'a pas pu être chargée : le serveur ne répond pas.', erreur: 'La veille finance n\'a pas pu être chargée : réessaie dans une minute.' };
+function veilleRendre() {
+  const v = $('vue-veille'); if (!v || !document.body.classList.contains('veille')) return;
+  v.textContent = '';
+  const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
+  const maj = coursEl('button', 'cr-maj', vf.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = vf.charge; maj.onclick = veilleCharger; tete.appendChild(maj);
+  v.appendChild(tete);
+  if (vf.etat !== 'ok' && vf.etat !== 'vide') {
+    const note = coursEl('p', 'cr-note', vf.donnees ? (vf.etat === 'indispo' ? MSG_VEILLE.indispo : 'Hors ligne : la dernière liste gardée sur cet appareil est affichée.') : MSG_VEILLE[vf.etat]); note.setAttribute('role', 'status'); v.appendChild(note);
+  }
+  const d = vf.donnees;
+  if (!d) { if (!vf.charge && vf.etat === 'vide') v.appendChild(coursEl('p', 'cr-vide', '')); return; }
+  const r = d.resume;
+  v.appendChild(coursEl('h2', 'vf-titre', 'Veille finance — ' + vfPluriel(r.total, 'article', 'articles') + ' (dont ' + vfPluriel(r.officielles, 'officiel', 'officiels') + ', ' + vfPluriel(r.amf, 'mise en garde AMF', 'mises en garde AMF') + ')'));
+  if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Articles des 7 derniers jours, à jour le ' + coursDate(d.jour)));
+  if (r.sources.length) v.appendChild(coursEl('p', 'vf-sources', 'Sources : ' + r.sources.map(s => s.nom + ' (' + s.nb + ')').join(' · ')));
+  const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', 'Articles de la veille finance');
+  if (!d.liste.length) ul.appendChild(coursEl('li', 'cr-vide', 'Aucun article cette semaine.'));
+  d.liste.forEach(a => {
+    const li = coursEl('li', 'vf-art'), t = document.createElement('strong');
+    if (a.lien) { const l = document.createElement('a'); l.href = a.lien; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.textContent = a.titre; t.appendChild(l); } else t.textContent = a.titre;
+    if (a.amf) t.appendChild(coursEl('span', 'vf-amf', 'AMF'));
+    li.appendChild(t);
+    li.appendChild(coursEl('small', '', [a.source || 'source non indiquée', a.niveau, coursDate(a.date)].filter(Boolean).join(' · ')));
+    if (a.resume) li.appendChild(coursEl('p', '', a.resume));
+    ul.appendChild(li);
+  });
+  v.appendChild(ul);
+  v.appendChild(coursEl('p', 'vf-info', 'Information seulement : ce que disent les sources, rien de conseillé.'));
+}
 const PLACEHOLDERS = { metier: 'Une piste, un tarif, une offre : je juge d\'abord € par heure, heures et distance', experts: 'Ta question — ou « notaire : … » pour un expert précis', comite: 'Ta décision à prendre — /direct, /fiche, /vite, /comite', brainstorm: 'Un besoin, une idée : je pars dans tous les sens' };
 function afficher() {
   const vueAPart = enVueAPart();
@@ -1260,6 +1315,7 @@ $('saisie').addEventListener('input', ajuster);
 // Brief : section à part, ouverte par le soleil de l'en-tête.
 $('brief').onclick = () => vue(document.body.classList.contains('brief') ? null : 'brief');
 $('cours').onclick = () => vue(document.body.classList.contains('cours') ? null : 'cours');
+$('veille').onclick = () => vue(document.body.classList.contains('veille') ? null : 'veille');
 // Maintenance : section à part (rapport journalier, alertes du système), jamais mêlée aux conversations.
 $('maintenance').onclick = () => vue(document.body.classList.contains('maintenance') ? null : 'maintenance');
 // Téléphone : les fils sur une rangée qui défile ; la grille complète s'ouvre avec ⌄ (choix gardé sur l'appareil).
@@ -1556,7 +1612,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.6.7';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.6.8';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au
