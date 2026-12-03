@@ -30,6 +30,10 @@ const html = (el, x) => { el.innerHTML = POLITIQUE.createHTML(x); };
 const FILS_CACHES = [['futur', 'Moi dans 5 ans']];
 const FILS = [['general', 'Général'], ['travail', 'Travail'], ['metier', 'Métier'], ['metamorphose', 'Projet'], ['patrimoine', 'Patrimoine'],
   ['quotidien', 'Quotidien'], ['voyage', 'Voyage'], ['experts', 'Experts'], ['comite', 'Comité'], ['brainstorm', 'Brainstorming'], ['coach', 'Coach']];
+// Quatre tuiles qui ouvrent une vue à part (pas une conversation), à la suite de Coach : [id, nom complet (étiquette), nom de la tuile].
+// Elles ne sont pas dans FILS : pas de balayage entre fils, pas de compte de non-lus, pas de fil enregistré.
+const TUILES_VUES = [['cours', 'Cours', 'Cours'], ['veille', 'Veille finance', 'Veille'], ['offres', 'Offres emploi public', 'Offres'],
+  ['candidatures', 'Candidatures : offres à décider', 'Candidatures']];
 // Icônes au trait (couleur du texte), une par fil.
 const ICONES = {
   general: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
@@ -42,18 +46,21 @@ const ICONES = {
   experts: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5M22 9v6"/>',
   comite: '<path d="M3 21h18M5 21V10M19 21V10M9 21v-7M15 21v-7M2 10l10-6 10 6z"/>',
   brainstorm: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
-  coach: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'
+  coach: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  cours: '<path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5C4.7 19 4 18.3 4 17.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5-.7 1.5-1.5z"/>',
+  veille: '<path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/>',
+  offres: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>',
+  candidatures: '<path d="M5 12l4 4 10-10"/>'
 };
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
 const $ = id => document.getElementById(id);
 // Brief et Maintenance : des vues à part ; quand l'une est ouverte, aucun fil n'est marqué actif.
-const VUES = ['brief', 'maintenance', 'cours', 'veille'];
+const VUES = ['brief', 'maintenance', 'cours', 'veille', 'offres', 'candidatures'];
 const enVueAPart = () => VUES.some(v => document.body.classList.contains(v));
 function majVues() {
   $('brief').setAttribute('aria-pressed', String(document.body.classList.contains('brief')));
   $('maintenance').setAttribute('aria-pressed', String(document.body.classList.contains('maintenance')));
-  $('cours').setAttribute('aria-pressed', String(document.body.classList.contains('cours')));
-  $('veille').setAttribute('aria-pressed', String(document.body.classList.contains('veille')));
+  TUILES_VUES.forEach(([id]) => { const b = $(id); if (b) b.setAttribute('aria-pressed', String(document.body.classList.contains(id))); });
 }
 function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conversation
   if (selection) sortirSelection();
@@ -63,6 +70,8 @@ function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conv
   majVues(); afficher();
   if (nom === 'cours') coursOuvrir();
   if (nom === 'veille') veilleOuvrir();
+  if (nom === 'offres') offpOuvrir();
+  if (nom === 'candidatures') candOuvrir();
   if (nom) { const r = $('vue-' + nom).querySelector('.retour'); if (r) r.focus({ preventScroll: true }); }
   else if (focusDedans) $(avant).focus({ preventScroll: true });   // le focus revient au bouton qui avait ouvert la vue
 }
@@ -789,6 +798,15 @@ function afficherFils(vueAPart) {
       b.onclick = () => choisirFil(id);
       nav.appendChild(b); boutonsFils[id] = b;
     });
+    TUILES_VUES.forEach(([id, nom, court]) => {   // à la suite de Coach, même style que les tuiles de fils
+      const b = document.createElement('button'); b.type = 'button'; b.id = id;
+      html(b, svg(id) + '<span class="nom" aria-hidden="true"></span>');
+      b.querySelector('.nom').textContent = court;
+      b.classList.toggle('long', court.length > 11); b.classList.toggle('moyen', court.length > 8 && court.length <= 11);
+      b.setAttribute('aria-label', nom); b.setAttribute('aria-pressed', String(document.body.classList.contains(id)));
+      b.onclick = () => vue(document.body.classList.contains(id) ? null : id);
+      nav.appendChild(b);
+    });
   }
   const c = comptesNonLus();
   FILS.forEach(([id, nom]) => {
@@ -1067,6 +1085,122 @@ function veilleRendre() {
   v.appendChild(ul);
   v.appendChild(coursEl('p', 'vf-info', 'Information seulement : ce que disent les sources, rien de conseillé.'));
 }
+// ---------- Offres emploi public (V.0.0.6.9) : les offres de la fonction publique encore ouvertes, nouvelles d'abord ----------
+// Lecture seule : l'onglet offres_public, rempli chaque jour par le serveur à partir du fichier de choisirleservicepublic.gouv.fr.
+// Information seulement : rien n'est candidaté ni envoyé ; aucun lien d'offre (le fichier source n'en donne pas). Textes posés avec
+// textContent. Hors ligne : la dernière liste reçue est gardée sur l'appareil.
+const offp = { donnees: store.lire('offresPublic', null), etat: 'vide', charge: false };
+async function offpCharger() {
+  if (offp.charge) return; offp.charge = true; offpRendre();
+  try {
+    const j = await appel({ action: 'offres_public', op: 'liste' }, { contrat: false });
+    if (!Array.isArray(j.liste) || !j.resume) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    const t = x => String(x === undefined || x === null ? '' : x);
+    offp.donnees = {
+      jour: t(j.jour),
+      liste: j.liste.filter(o => o && o.intitule).slice(0, 150).map(o => ({ reference: t(o.reference), organisme: t(o.organisme), intitule: t(o.intitule),
+        metier: t(o.metier), lieu: t(o.lieu), departement: t(o.departement), zone: o.zone === true, teletravail: t(o.teletravail), versant: t(o.versant),
+        date_fin: t(o.date_fin), nouvelle: o.nouvelle === true, mots: t(o.mots) })),
+      resume: { total: Number(j.resume.total) || 0, nouvelles: Number(j.resume.nouvelles) || 0, zone: Number(j.resume.zone) || 0 } };
+    store.ecrire('offresPublic', offp.donnees, true); offp.etat = 'ok';
+  } catch (e) { offp.etat = coursEtatErreur(e); }
+  offp.charge = false; offpRendre();
+}
+function offpOuvrir() { offpRendre(); offpCharger(); }
+const MSG_OFFP = { indispo: 'Les offres emploi public ne sont pas encore disponibles : le serveur ne les connaît pas encore.', hors: 'Les offres emploi public n\'ont pas pu être chargées : le serveur ne répond pas.', erreur: 'Les offres emploi public n\'ont pas pu être chargées : réessaie dans une minute.' };
+function offpRendre() {
+  const v = $('vue-offres'); if (!v || !document.body.classList.contains('offres')) return;
+  v.textContent = '';
+  const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
+  const maj = coursEl('button', 'cr-maj', offp.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = offp.charge; maj.onclick = offpCharger; tete.appendChild(maj);
+  v.appendChild(tete);
+  if (offp.etat !== 'ok' && offp.etat !== 'vide') {
+    const note = coursEl('p', 'cr-note', offp.donnees ? (offp.etat === 'indispo' ? MSG_OFFP.indispo : 'Hors ligne : la dernière liste gardée sur cet appareil est affichée.') : (MSG_OFFP[offp.etat] || MSG_OFFP.erreur)); note.setAttribute('role', 'status'); v.appendChild(note);
+  }
+  const d = offp.donnees;
+  if (!d) { if (!offp.charge && offp.etat === 'vide') v.appendChild(coursEl('p', 'cr-vide', '')); return; }
+  const r = d.resume, pl = (n, un, plusieurs) => n + ' ' + (n > 1 ? plusieurs : un);
+  v.appendChild(coursEl('h2', 'vf-titre', 'Offres emploi public — ' + pl(r.total, 'offre ouverte', 'offres ouvertes') + ' (dont ' + pl(r.nouvelles, 'nouvelle', 'nouvelles') + ', ' + pl(r.zone, 'en zone prioritaire', 'en zone prioritaire') + ')'));
+  if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Offres encore ouvertes, à jour le ' + coursDate(d.jour)));
+  const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', 'Offres emploi public');
+  if (!d.liste.length) ul.appendChild(coursEl('li', 'cr-vide', 'Aucune offre pour le moment.'));
+  d.liste.forEach(o => {
+    const li = coursEl('li', 'vf-art'), t = coursEl('strong', '', o.intitule);
+    if (o.nouvelle) t.appendChild(coursEl('span', 'vf-amf', 'Nouvelle'));
+    if (o.zone) t.appendChild(coursEl('span', 'vf-amf', 'Zone prioritaire'));
+    li.appendChild(t);
+    li.appendChild(coursEl('small', '', [o.organisme, o.lieu || o.departement, o.date_fin ? 'jusqu\'au ' + coursDate(o.date_fin) : '', o.teletravail ? 'télétravail : ' + o.teletravail : ''].filter(Boolean).join(' · ')));
+    const detail = [o.versant, o.metier, o.mots ? 'mots trouvés : ' + o.mots : ''].filter(Boolean).join(' · ');
+    if (detail) li.appendChild(coursEl('p', '', detail));
+    ul.appendChild(li);
+  });
+  v.appendChild(ul);
+  v.appendChild(coursEl('p', 'vf-info', 'Information seulement : offres du fichier de choisirleservicepublic.gouv.fr, rien n\'est candidaté ni envoyé.'));
+}
+// ---------- Candidatures (V.0.0.7.0) : « Oui, candidater » / « Non » sur les offres encore nouvelles ----------
+// Le « oui » demande la candidature : le serveur passe l'offre en a_candidater, puis [ACTION] candidature crée, à l'un de ses
+// passages, le brouillon Gmail (CV et portfolio) : jamais d'envoi. L'app n'écrit rien d'autre. Textes posés avec textContent ;
+// seuls les liens https s'affichent. Hors ligne : la dernière liste reçue est gardée, mais décider demande le serveur.
+const cand = { liste: store.lire('candidatures', null), etat: 'vide', charge: false, msg: {}, occupe: {} };
+async function candCharger() {
+  if (cand.charge) return; cand.charge = true; candRendre();
+  try {
+    const j = await appel({ action: 'candidater', op: 'liste' }, { contrat: false });
+    if (!Array.isArray(j.offres)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    const t = x => String(x === undefined || x === null ? '' : x);
+    cand.liste = j.offres.filter(o => o && /^OFF-[A-Za-z0-9-]{3,48}$/.test(t(o.id))).slice(0, 50).map(o => ({ id: t(o.id), titre: t(o.titre), entreprise: t(o.entreprise),
+      lieu: t(o.lieu), contrat: t(o.contrat), score: Number(o.score) || 0, raison: t(o.raison), url: /^https:\/\/\S+$/.test(t(o.url)) ? t(o.url) : '' }));
+    cand.msg = {}; store.ecrire('candidatures', cand.liste, true); cand.etat = 'ok';
+  } catch (e) { cand.etat = coursEtatErreur(e); }
+  cand.charge = false; candRendre();
+}
+function candOuvrir() { candRendre(); candCharger(); }
+async function candDecider(o, op) {
+  if (cand.occupe[o.id]) return; cand.occupe[o.id] = true; candRendre();
+  try {
+    const j = await appel({ action: 'candidater', op, id: o.id }, { contrat: false });
+    cand.msg[o.id] = { ok: true, t: String(j.message || (op === 'oui' ? 'Candidature demandée.' : 'Offre ignorée.')) };
+  } catch (e) { cand.msg[o.id] = { ok: false, t: String((e && e.reponse && e.reponse.erreur) || 'Impossible pour l\'instant : réessaie dans une minute.') }; }
+  delete cand.occupe[o.id]; candRendre();
+}
+const MSG_CAND = { indispo: 'Les candidatures ne sont pas encore disponibles : le serveur ne les connaît pas encore.', hors: 'Les offres n\'ont pas pu être chargées : le serveur ne répond pas.', erreur: 'Les offres n\'ont pas pu être chargées : réessaie dans une minute.' };
+function candRendre() {
+  const v = $('vue-candidatures'); if (!v || !document.body.classList.contains('candidatures')) return;
+  v.textContent = '';
+  const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
+  const maj = coursEl('button', 'cr-maj', cand.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = cand.charge; maj.onclick = candCharger; tete.appendChild(maj);
+  v.appendChild(tete);
+  if (cand.etat !== 'ok' && cand.etat !== 'vide') {
+    const note = coursEl('p', 'cr-note', cand.liste ? (cand.etat === 'indispo' ? MSG_CAND.indispo : 'Hors ligne : la dernière liste gardée sur cet appareil est affichée.') : (MSG_CAND[cand.etat] || MSG_CAND.erreur)); note.setAttribute('role', 'status'); v.appendChild(note);
+  }
+  const L = cand.liste;
+  if (!L) { if (!cand.charge && cand.etat === 'vide') v.appendChild(coursEl('p', 'cr-vide', '')); return; }
+  v.appendChild(coursEl('h2', 'vf-titre', 'Offres à décider — ' + L.length + ' ' + (L.length > 1 ? 'offres' : 'offre')));
+  v.appendChild(coursEl('p', 'vf-date', '« Oui, candidater » prépare un brouillon avec CV et portfolio au prochain passage (8 h 15, 11 h 15, 14 h 15 ou 17 h 15) : rien n\'est envoyé.'));
+  const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', 'Offres à décider');
+  if (!L.length) ul.appendChild(coursEl('li', 'cr-vide', 'Aucune offre à décider pour le moment.'));
+  L.forEach(o => {
+    const li = coursEl('li', 'vf-art'), t = coursEl('strong', '', o.titre || 'Sans titre');
+    if (o.score) t.appendChild(coursEl('span', 'vf-amf', o.score + '/10'));
+    li.appendChild(t);
+    li.appendChild(coursEl('small', '', [o.entreprise, o.lieu, o.contrat].filter(Boolean).join(' · ')));
+    if (o.raison) li.appendChild(coursEl('p', '', o.raison));
+    if (o.url) { const a = coursEl('a', '', 'Voir l\'offre'); a.href = o.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; const p = coursEl('p', ''); p.appendChild(a); li.appendChild(p); }
+    const m = cand.msg[o.id];
+    if (m) { const n = coursEl('p', 'cr-note', m.t); n.setAttribute('role', 'status'); li.appendChild(n); }
+    if (!(m && m.ok)) {
+      const act = coursEl('div', 'cd-actions');
+      const oui = coursEl('button', 'cd-oui', cand.occupe[o.id] ? 'Un instant…' : 'Oui, candidater'); oui.type = 'button'; oui.disabled = !!cand.occupe[o.id] || !o.url; oui.onclick = () => candDecider(o, 'oui');
+      oui.setAttribute('aria-label', 'Oui, candidater : ' + (o.titre || 'cette offre'));
+      const non = coursEl('button', 'cd-non', 'Non'); non.type = 'button'; non.disabled = !!cand.occupe[o.id]; non.onclick = () => candDecider(o, 'non');
+      non.setAttribute('aria-label', 'Non, ignorer : ' + (o.titre || 'cette offre'));
+      act.appendChild(oui); act.appendChild(non); li.appendChild(act);
+      if (!o.url) li.appendChild(coursEl('small', '', 'Pas de lien https : à traiter à la main.'));
+    }
+    ul.appendChild(li);
+  });
+  v.appendChild(ul);
+}
 const PLACEHOLDERS = { metier: 'Une piste, un tarif, une offre : je juge d\'abord € par heure, heures et distance', experts: 'Ta question — ou « notaire : … » pour un expert précis', comite: 'Ta décision à prendre — /direct, /fiche, /vite, /comite', brainstorm: 'Un besoin, une idée : je pars dans tous les sens' };
 function afficher() {
   const vueAPart = enVueAPart();
@@ -1314,8 +1448,6 @@ $('micro').onclick = () => {
 $('saisie').addEventListener('input', ajuster);
 // Brief : section à part, ouverte par le soleil de l'en-tête.
 $('brief').onclick = () => vue(document.body.classList.contains('brief') ? null : 'brief');
-$('cours').onclick = () => vue(document.body.classList.contains('cours') ? null : 'cours');
-$('veille').onclick = () => vue(document.body.classList.contains('veille') ? null : 'veille');
 // Maintenance : section à part (rapport journalier, alertes du système), jamais mêlée aux conversations.
 $('maintenance').onclick = () => vue(document.body.classList.contains('maintenance') ? null : 'maintenance');
 // Téléphone : les fils sur une rangée qui défile ; la grille complète s'ouvre avec ⌄ (choix gardé sur l'appareil).
@@ -1612,7 +1744,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.6.8';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.7.2';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

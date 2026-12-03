@@ -30,7 +30,7 @@ const ouvrirCours = async p => { await p.evaluate(() => document.getElementById(
 export const tests = [
   ...[false, true].map(booleen => ({ nom: 'Cours : deux familles, liste par date, lecture complète (retours à la ligne, aucun HTML interprété), marque lu / non lu, texte non conservé — `lu` en ' + (booleen ? 'booléen' : '« oui » / vide'), f: async ({ nav, st, profil, verif, tel }) => {
     const S = maquette({ booleen }), A = await ouvrir(nav, st, profil, S), p = A.page;
-    verif(await vis(p, '#cours'), 'le bouton « Cours » est dans l\'en-tête');
+    verif(await vis(p, '#cours'), 'la tuile « Cours » est dans la grille des fils');
     const larg = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth); verif(larg, 'l\'en-tête ne déborde pas');
     await ouvrirCours(p);
     verif(await p.evaluate(() => document.body.classList.contains('cours')), 'la vue Cours est ouverte');
