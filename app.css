@@ -589,13 +589,10 @@ body.en-selection #flux .bulle[data-id], body.en-selection #vue-maintenance .bul
 #filtres .pastille.on { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
 #filtres .pastille:focus-visible { outline: 3px solid var(--trait); outline-offset: 2px; }
 @media (min-width: 900px) and (pointer: fine) { #outilfil { padding: 10px 24px 8px; gap: 6px; } #filtres { gap: 6px; } #filtres .pastille, #outilfil button { min-height: 36px; padding: 0 14px; font-size: var(--t-s, var(--t-m)); } }
-/* tuiles Investissement et Suivi des cours du fil Patrimoine (V.0.0.7.4) : côte à côte, libellés à la ligne ; app téléphone */
-#tuiles-sheet { flex: 1 1 100%; display: flex; gap: 8px; min-width: 0; }
-.tuile-sheet { flex: 1 1 0; min-width: 0; display: flex; gap: 4px; align-items: stretch; }
-#outilfil .tuile-ouvrir { flex: 1 1 auto; min-width: 0; padding: 6px 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
-#outilfil .tuile-modifier { flex: none; padding: 0 12px; }
-/* app ordinateur */
-@media (min-width: 900px) and (pointer: fine) { #tuiles-sheet { flex: 0 1 auto; gap: 6px; } .tuile-sheet { flex: 0 1 auto; } #outilfil .tuile-ouvrir { padding: 4px 12px; max-width: 280px; } #outilfil .tuile-modifier { padding: 0 10px; } }
+/* tuiles Investissement et Suivi des cours (V.0.0.7.5) : tuiles de la grille ; pas encore reliées = nom en retrait ; lien dans Réglages */
+#fils .tuile-lien.a-relier .nom { opacity: .7; font-style: italic; }
+#liens-tableur .rang { display: flex; align-items: center; gap: 8px; }
+#liens-tableur .lien-etat { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 /* Vue Brief : briefs précédents repliés, un par jour */
 .brief-ancien { margin: 8px 0; }
 .brief-ancien > summary { cursor: pointer; padding: 10px 12px; border: 1.5px solid var(--trait); border-radius: var(--r-m); background: var(--surface); }

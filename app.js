@@ -50,6 +50,8 @@ const ICONES = {
   cours: '<path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5C4.7 19 4 18.3 4 17.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5-.7 1.5-1.5z"/>',
   veille: '<path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/>',
   offres: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>',
+  invest: '<path d="M12 3v9h9"/><path d="M20.5 15A9 9 0 1 1 9 3.5"/>',
+  suivi: '<path d="M4 20h16"/><path d="M7 16V9M7 9v-2M12 15V6M17 17v-6"/><rect x="5.5" y="9" width="3" height="5"/><rect x="10.5" y="7" width="3" height="6"/><rect x="15.5" y="11" width="3" height="4"/>',
   candidatures: '<path d="M5 12l4 4 10-10"/>'
 };
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
@@ -807,6 +809,15 @@ function afficherFils(vueAPart) {
       b.onclick = () => vue(document.body.classList.contains(id) ? null : id);
       nav.appendChild(b);
     });
+    TUILES_LIENS.forEach(([k, id, nom, court]) => {   // à la suite des vues : ouvrent un onglet du tableur (V.0.0.7.5)
+      const b = document.createElement('button'); b.type = 'button'; b.id = id; b.className = 'tuile-lien';
+      html(b, svg(k === 'invest' ? 'invest' : 'suivi') + '<span class="nom" aria-hidden="true"></span>');
+      b.querySelector('.nom').textContent = court;
+      b.classList.toggle('long', court.length > 11); b.classList.toggle('moyen', court.length > 8 && court.length <= 11);
+      b.onclick = () => ouvrirTuile(k, nom);
+      nav.appendChild(b);
+    });
+    majTuilesLiens();
   }
   const c = comptesNonLus();
   FILS.forEach(([id, nom]) => {
@@ -886,43 +897,42 @@ function majFiltres() {
   g.hidden = !sujetsDef.length;
   const v = filtrePatrimoine();
   g.querySelectorAll('.pastille').forEach(b => { const on = b.dataset.sujet === v; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); });
-  majTuilesSheet();
 }
-// ---------- Tuiles du fil Patrimoine (V.0.0.7.4) : ouvrent des onglets d'un tableur Google ----------
-// Les liens ne sont JAMAIS dans le code : la personne les saisit sur l'appareil (bouton ✎), gardés dans le stockage local
-// (life.<clé>Url, life.<clé>Chiffres). Aucune lecture du tableur : un bouton ouvre le lien dans un nouvel onglet, c'est tout.
-const TUILES_SHEET = [['invest', 'Investissement', '📈'], ['cours', 'Suivi des cours', '📊']];
+// ---------- Tuiles Investissement et Suivi des cours (V.0.0.7.4, vraies tuiles de la grille depuis V.0.0.7.5) ----------
+// Elles ouvrent des onglets d'un tableur Google. Les liens ne sont JAMAIS dans le code : la personne les saisit sur l'appareil
+// (Réglages → « Liens du tableur », ou un appui sur une tuile pas encore reliée), gardés dans le stockage local (life.<clé>Url ;
+// noms d'avant gardés : investUrl, coursUrl). Aucune lecture du tableur : la tuile ouvre le lien dans un nouvel onglet, c'est tout.
+// [clé de stockage, id de la tuile, nom complet, nom de la tuile]
+const TUILES_LIENS = [['invest', 'tuile-invest', 'Investissement', 'Investissement'], ['cours', 'tuile-suivi', 'Suivi des cours', 'Suivi cours']];
 const urlInvestOk = u => typeof u === 'string' && /^https:\/\/docs\.google\.com\/spreadsheets\/[A-Za-z0-9\/_?=&#.%-]+$/.test(u);
-function libelleTuile(k, nom, icone) {
-  const ch = String(store.lire(k + 'Chiffres', '') || '').trim();
-  return icone + ' ' + nom + ' · ' + (!urlInvestOk(store.lire(k + 'Url', '')) ? 'à relier' : ch || 'ouvrir');
-}
 function modifierTuile(k, nom) {
   const u = prompt('Lien de l\'onglet « ' + nom + ' » (adresse docs.google.com/spreadsheets/…). Laisser vide pour retirer le lien.', store.lire(k + 'Url', '') || '');
   if (u === null) return;
   const lien = u.trim();
   if (lien && !urlInvestOk(lien)) { erreur('Lien refusé : il doit commencer par https://docs.google.com/spreadsheets/'); return; }
   if (lien) store.ecrire(k + 'Url', lien); else store.effacer(k + 'Url');
-  const c = prompt('Chiffres clés à afficher sur la tuile (80 caractères au plus, facultatif).', store.lire(k + 'Chiffres', '') || '');
-  if (c !== null) { const t = c.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80); if (t) store.ecrire(k + 'Chiffres', t); else store.effacer(k + 'Chiffres'); }
-  majTuilesSheet();
+  majTuilesLiens();
 }
 function ouvrirTuile(k, nom) {
   const u = store.lire(k + 'Url', '');
   if (!urlInvestOk(u)) { modifierTuile(k, nom); return; }
   window.open(u, '_blank', 'noopener,noreferrer');
 }
-function majTuilesSheet() {
-  const barre = $('outilfil'); let g = $('tuiles-sheet');
-  if (!g) { g = document.createElement('div'); g.id = 'tuiles-sheet'; g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Tableur d\'investissement');
-    TUILES_SHEET.forEach(([k, nom]) => {
-      const t = document.createElement('div'); t.id = 'tuile-' + k; t.className = 'tuile-sheet';
-      const o = document.createElement('button'); o.type = 'button'; o.id = k + '-ouvrir'; o.className = 'tuile-ouvrir'; o.onclick = () => ouvrirTuile(k, nom);
-      const m = document.createElement('button'); m.type = 'button'; m.id = k + '-modifier'; m.className = 'tuile-modifier'; m.textContent = '✎';
-      m.setAttribute('aria-label', 'Modifier le lien et les chiffres de « ' + nom + ' »'); m.onclick = () => modifierTuile(k, nom);
-      t.append(o, m); g.appendChild(t); });
-    barre.insertBefore(g, $('ouvrir-boussole')); }
-  TUILES_SHEET.forEach(([k, nom, icone]) => { const o = $(k + '-ouvrir'), l = libelleTuile(k, nom, icone); if (o.textContent !== l) o.textContent = l; });
+// État des tuiles (relié / à relier) et rubrique « Liens du tableur » des Réglages, construite ici (index.html est au plafond).
+function majTuilesLiens() {
+  let r = $('liens-tableur');
+  if (!r && $('dlg')) { r = document.createElement('div'); r.id = 'liens-tableur'; r.className = 'appareil';
+    const h = document.createElement('h3'); h.textContent = 'Liens du tableur'; r.appendChild(h);
+    const p = document.createElement('p'); p.textContent = 'Les tuiles Investissement et Suivi des cours ouvrent ces onglets. Les liens restent sur cet appareil.'; r.appendChild(p);
+    TUILES_LIENS.forEach(([k, id, nom]) => { const d = document.createElement('div'); d.className = 'rang';
+      const e = document.createElement('span'); e.id = id + '-etat'; e.className = 'lien-etat';
+      const b = document.createElement('button'); b.type = 'button'; b.id = id + '-modifier'; b.textContent = 'Modifier';
+      b.setAttribute('aria-label', 'Modifier le lien de « ' + nom + ' »'); b.onclick = () => modifierTuile(k, nom);
+      d.append(e, b); r.appendChild(d); });
+    const ap = $('dlg').querySelector('.appareil'); $('dlg').insertBefore(r, ap); }
+  TUILES_LIENS.forEach(([k, id, nom]) => { const ok = urlInvestOk(store.lire(k + 'Url', ''));
+    const b = $(id); if (b) { b.classList.toggle('a-relier', !ok); b.setAttribute('aria-label', nom + (ok ? ', ouvre le tableur' : ', à relier')); }
+    const e = $(id + '-etat'); if (e) e.textContent = nom + ' : ' + (ok ? 'relié' : 'à relier'); });
 }
 let sigBrief = null, sigMaint = null;
 function afficherVues() {
@@ -1801,7 +1811,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.7.4';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.7.5';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au
