@@ -53,7 +53,7 @@ export const tests = [
 tests.push({ nom: 'Fil « Moi dans 5 ans » : sans tuile (grille inchangée), ouvert par le menu ••• ou par Ma carte de vie, bandeau et retour vers Général', f: async ({ nav, st, profil, verif }) => {
   const S = fauxServeur(); const A = await ouvrir(nav, st, profil, S); const p = A.page;
   const tuiles = await p.$$eval('#fils button', l => l.length);
-  verif(tuiles === 17, 'toujours 11 fils + 4 tuiles de vues + 2 tuiles du tableur (Investissement, Suivi des cours)', tuiles);
+  verif(tuiles === 18, 'toujours 11 fils + 5 tuiles de vues + 2 tuiles du tableur (Investissement, Suivi des cours)', tuiles);
   await p.evaluate(() => { document.getElementById('plus').click(); document.getElementById('vers-futur').click(); }); await pause(200);
   const z = await p.evaluate(() => ({ visible: !document.getElementById('filcache').hidden, texte: document.getElementById('filcache').textContent, ph: document.getElementById('saisie').placeholder, fil: JSON.parse(localStorage.getItem('life.fil')) }));
   verif(z.visible && /Moi dans 5 ans/.test(z.texte) && z.fil === 'futur' && /dans 5 ans/.test(z.ph), 'bandeau « Moi dans 5 ans », fil futur, saisie adaptée', z);
