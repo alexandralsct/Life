@@ -589,6 +589,13 @@ body.en-selection #flux .bulle[data-id], body.en-selection #vue-maintenance .bul
 #filtres .pastille.on { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
 #filtres .pastille:focus-visible { outline: 3px solid var(--trait); outline-offset: 2px; }
 @media (min-width: 900px) and (pointer: fine) { #outilfil { padding: 10px 24px 8px; gap: 6px; } #filtres { gap: 6px; } #filtres .pastille, #outilfil button { min-height: 36px; padding: 0 14px; font-size: var(--t-s, var(--t-m)); } }
+/* tuiles Investissement et Suivi des cours du fil Patrimoine (V.0.0.7.4) : côte à côte, libellés à la ligne ; app téléphone */
+#tuiles-sheet { flex: 1 1 100%; display: flex; gap: 8px; min-width: 0; }
+.tuile-sheet { flex: 1 1 0; min-width: 0; display: flex; gap: 4px; align-items: stretch; }
+#outilfil .tuile-ouvrir { flex: 1 1 auto; min-width: 0; padding: 6px 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+#outilfil .tuile-modifier { flex: none; padding: 0 12px; }
+/* app ordinateur */
+@media (min-width: 900px) and (pointer: fine) { #tuiles-sheet { flex: 0 1 auto; gap: 6px; } .tuile-sheet { flex: 0 1 auto; } #outilfil .tuile-ouvrir { padding: 4px 12px; max-width: 280px; } #outilfil .tuile-modifier { padding: 0 10px; } }
 /* Vue Brief : briefs précédents repliés, un par jour */
 .brief-ancien { margin: 8px 0; }
 .brief-ancien > summary { cursor: pointer; padding: 10px 12px; border: 1.5px solid var(--trait); border-radius: var(--r-m); background: var(--surface); }
@@ -598,7 +605,8 @@ body.en-selection #flux .bulle[data-id], body.en-selection #vue-maintenance .bul
 #vue-veille, #vue-offres, #vue-candidatures { gap: 10px; }
 .vf-titre { margin: 0; font: 700 var(--t-xl)/26px var(--display); color: var(--encre); overflow-wrap: anywhere; }
 .vf-date, .vf-sources, .vf-info { margin: 0; font: 400 var(--t-s)/18px var(--mono); color: var(--encre-2); overflow-wrap: anywhere; }
-.vf-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.vf-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vf-jour { margin: 6px 0 0; font: 700 var(--t-m)/20px var(--mono); color: var(--encre-2); text-transform: none; }
 .vf-art { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; border: 1.5px solid var(--trait); border-radius: var(--r-m); background: var(--surface); }
 .vf-art strong { font: 600 var(--t-l)/22px var(--display); color: var(--encre); overflow-wrap: anywhere; }
 .vf-art a { color: var(--encre); text-decoration: underline; }

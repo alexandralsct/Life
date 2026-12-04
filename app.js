@@ -886,6 +886,43 @@ function majFiltres() {
   g.hidden = !sujetsDef.length;
   const v = filtrePatrimoine();
   g.querySelectorAll('.pastille').forEach(b => { const on = b.dataset.sujet === v; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); });
+  majTuilesSheet();
+}
+// ---------- Tuiles du fil Patrimoine (V.0.0.7.4) : ouvrent des onglets d'un tableur Google ----------
+// Les liens ne sont JAMAIS dans le code : la personne les saisit sur l'appareil (bouton ✎), gardés dans le stockage local
+// (life.<clé>Url, life.<clé>Chiffres). Aucune lecture du tableur : un bouton ouvre le lien dans un nouvel onglet, c'est tout.
+const TUILES_SHEET = [['invest', 'Investissement', '📈'], ['cours', 'Suivi des cours', '📊']];
+const urlInvestOk = u => typeof u === 'string' && /^https:\/\/docs\.google\.com\/spreadsheets\/[A-Za-z0-9\/_?=&#.%-]+$/.test(u);
+function libelleTuile(k, nom, icone) {
+  const ch = String(store.lire(k + 'Chiffres', '') || '').trim();
+  return icone + ' ' + nom + ' · ' + (!urlInvestOk(store.lire(k + 'Url', '')) ? 'à relier' : ch || 'ouvrir');
+}
+function modifierTuile(k, nom) {
+  const u = prompt('Lien de l\'onglet « ' + nom + ' » (adresse docs.google.com/spreadsheets/…). Laisser vide pour retirer le lien.', store.lire(k + 'Url', '') || '');
+  if (u === null) return;
+  const lien = u.trim();
+  if (lien && !urlInvestOk(lien)) { erreur('Lien refusé : il doit commencer par https://docs.google.com/spreadsheets/'); return; }
+  if (lien) store.ecrire(k + 'Url', lien); else store.effacer(k + 'Url');
+  const c = prompt('Chiffres clés à afficher sur la tuile (80 caractères au plus, facultatif).', store.lire(k + 'Chiffres', '') || '');
+  if (c !== null) { const t = c.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80); if (t) store.ecrire(k + 'Chiffres', t); else store.effacer(k + 'Chiffres'); }
+  majTuilesSheet();
+}
+function ouvrirTuile(k, nom) {
+  const u = store.lire(k + 'Url', '');
+  if (!urlInvestOk(u)) { modifierTuile(k, nom); return; }
+  window.open(u, '_blank', 'noopener,noreferrer');
+}
+function majTuilesSheet() {
+  const barre = $('outilfil'); let g = $('tuiles-sheet');
+  if (!g) { g = document.createElement('div'); g.id = 'tuiles-sheet'; g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Tableur d\'investissement');
+    TUILES_SHEET.forEach(([k, nom]) => {
+      const t = document.createElement('div'); t.id = 'tuile-' + k; t.className = 'tuile-sheet';
+      const o = document.createElement('button'); o.type = 'button'; o.id = k + '-ouvrir'; o.className = 'tuile-ouvrir'; o.onclick = () => ouvrirTuile(k, nom);
+      const m = document.createElement('button'); m.type = 'button'; m.id = k + '-modifier'; m.className = 'tuile-modifier'; m.textContent = '✎';
+      m.setAttribute('aria-label', 'Modifier le lien et les chiffres de « ' + nom + ' »'); m.onclick = () => modifierTuile(k, nom);
+      t.append(o, m); g.appendChild(t); });
+    barre.insertBefore(g, $('ouvrir-boussole')); }
+  TUILES_SHEET.forEach(([k, nom, icone]) => { const o = $(k + '-ouvrir'), l = libelleTuile(k, nom, icone); if (o.textContent !== l) o.textContent = l; });
 }
 let sigBrief = null, sigMaint = null;
 function afficherVues() {
@@ -1071,19 +1108,39 @@ function veilleRendre() {
   v.appendChild(coursEl('h2', 'vf-titre', 'Veille finance — ' + vfPluriel(r.total, 'article', 'articles') + ' (dont ' + vfPluriel(r.officielles, 'officiel', 'officiels') + ', ' + vfPluriel(r.amf, 'mise en garde AMF', 'mises en garde AMF') + ')'));
   if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Articles des 7 derniers jours, à jour le ' + coursDate(d.jour)));
   if (r.sources.length) v.appendChild(coursEl('p', 'vf-sources', 'Sources : ' + r.sources.map(s => s.nom + ' (' + s.nb + ')').join(' · ')));
-  const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', 'Articles de la veille finance');
-  if (!d.liste.length) ul.appendChild(coursEl('li', 'cr-vide', 'Aucun article cette semaine.'));
-  d.liste.forEach(a => {
+  // V.0.0.7.3 : articles regroupés par jour (le plus récent d'abord), un titre par jour (« Aujourd'hui », « Hier », sinon le jour en toutes lettres).
+  if (!d.liste.length) { const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', 'Articles de la veille finance'); ul.appendChild(coursEl('li', 'cr-vide', 'Aucun article cette semaine.')); v.appendChild(ul); }
+  const jours = [], parJour = {};
+  d.liste.slice().sort((a, b) => (b.date || '').slice(0, 10).localeCompare((a.date || '').slice(0, 10))).forEach(a => {
+    const k = /^\d{4}-\d{2}-\d{2}/.test(a.date) ? a.date.slice(0, 10) : '';
+    if (!parJour[k]) { parJour[k] = []; jours.push(k); } parJour[k].push(a);
+  });
+  jours.forEach(k => {
+    const nom = vfJour(k, d.jour), h = coursEl('h3', 'vf-jour', nom + ' · ' + vfPluriel(parJour[k].length, 'article', 'articles'));
+    const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', 'Articles de la veille finance — ' + nom);
+    parJour[k].forEach(a => vfArticle(ul, a));
+    v.appendChild(h); v.appendChild(ul);
+  });
+  v.appendChild(coursEl('p', 'vf-info', 'Information seulement : ce que disent les sources, rien de conseillé.'));
+}
+// « Aujourd'hui », « Hier », sinon « mercredi 3 décembre » ; sans date : « Date non indiquée ». jour = date du serveur (AAAA-MM-JJ).
+function vfJour(k, jour) {
+  if (!k) return 'Date non indiquée';
+  const ref = /^\d{4}-\d{2}-\d{2}/.test(jour || '') ? Date.parse(jour.slice(0, 10) + 'T00:00:00Z') : NaN, t = Date.parse(k + 'T00:00:00Z');
+  const ecart = Math.round((ref - t) / 86400000);
+  if (ecart === 0) return 'Aujourd\'hui';
+  if (ecart === 1) return 'Hier';
+  const n = new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+function vfArticle(ul, a) {
     const li = coursEl('li', 'vf-art'), t = document.createElement('strong');
     if (a.lien) { const l = document.createElement('a'); l.href = a.lien; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.textContent = a.titre; t.appendChild(l); } else t.textContent = a.titre;
     if (a.amf) t.appendChild(coursEl('span', 'vf-amf', 'AMF'));
     li.appendChild(t);
-    li.appendChild(coursEl('small', '', [a.source || 'source non indiquée', a.niveau, coursDate(a.date)].filter(Boolean).join(' · ')));
+    li.appendChild(coursEl('small', '', [a.source || 'source non indiquée', a.niveau].filter(Boolean).join(' · ')));
     if (a.resume) li.appendChild(coursEl('p', '', a.resume));
     ul.appendChild(li);
-  });
-  v.appendChild(ul);
-  v.appendChild(coursEl('p', 'vf-info', 'Information seulement : ce que disent les sources, rien de conseillé.'));
 }
 // ---------- Offres emploi public (V.0.0.6.9) : les offres de la fonction publique encore ouvertes, nouvelles d'abord ----------
 // Lecture seule : l'onglet offres_public, rempli chaque jour par le serveur à partir du fichier de choisirleservicepublic.gouv.fr.
@@ -1744,7 +1801,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.7.2';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.7.4';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au
