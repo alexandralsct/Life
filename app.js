@@ -926,13 +926,55 @@ async function tbCharger(k) {
     e.donnees = { jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: t(j.explication).slice(0, 500),
       cartes: j.cartes.slice(0, 200).map(c => { const o = {}; ['valeur', 'code', 'cours', 'var_jour', 'ecart_haut', 'ecart_moyenne', 'signal', 'score', 'fraicheur', 'pourquoi'].forEach(f => { o[f] = t(c && c[f]).slice(0, 400); });
         o.autres = (Array.isArray(c && c.autres) ? c.autres : []).slice(0, 6).map(a => ({ k: t(a && a.k).slice(0, 40), v: t(a && a.v).slice(0, 120) })); return o; }) };
-    store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = '';
-  } catch (x) { e.code = x && x.reponse && x.reponse.code ? String(x.reponse.code) : ''; e.etat = coursEtatErreur(x); }
+    store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = ''; e.msg = '';
+  } catch (x) {   // V.0.0.7.7 : une réponse ok:false avec un « code » garde son vrai message (avant : tout affichait « pas encore branché »)
+    const r = x && x.reponse; e.code = r && r.code ? String(r.code) : ''; e.msg = r && r.ok === false && r.erreur ? String(r.erreur).slice(0, 200) : '';
+    e.etat = e.code ? 'erreur' : coursEtatErreur(x);
+  }
   e.charge = false; tbRendre(k);
+}
+// Fiches entreprises (V.0.0.7.7) : onglet « Fiches entreprises » lu par le serveur (même action « tableur », liste blanche, lecture seule),
+// jointure par le code Google Finance (comparaison exacte, sans casse). Textes posés avec textContent seulement.
+const tbF = { donnees: store.lire('tableur_fiches', null), charge: false, etat: 'vide' };
+const tbCodeNorm = x => String(x === undefined || x === null ? '' : x).trim().toUpperCase();
+const tbFicheDe = code => { const c = tbCodeNorm(code); return c && tbF.donnees ? (tbF.donnees.fiches.find(f => tbCodeNorm(f.code) === c) || null) : null; };
+async function tbChargerFiches(k) {
+  if (tbF.charge) return; tbF.charge = true; tbRendre(k);
+  try {
+    const j = await appel({ action: 'tableur', op: 'lire', onglet: 'fiches' }, { contrat: false });
+    if (!Array.isArray(j.fiches)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    const t = (x, n) => String(x === undefined || x === null ? '' : x).slice(0, n);
+    tbF.donnees = { jour: t(j.jour, 20), avertissement: t(j.avertissement, 500), fiches: j.fiches.slice(0, 400).map(f => ({ code: t(f && f.code, 40), nom: t(f && f.nom, 120), poche: t(f && f.poche, 60),
+      fait: t(f && f.fait, 700), pourquoi: t(f && f.pourquoi, 500), risques: t(f && f.risques, 500), pays: t(f && f.pays, 80), taille: t(f && f.taille, 30), type: t(f && f.type, 60),
+      sources: t(f && f.sources, 300), a_verifier: t(f && f.a_verifier, 10) })) };
+    store.ecrire('tableur_fiches', tbF.donnees, true); tbF.etat = 'ok';
+  } catch (x) { tbF.etat = x && x.reponse && x.reponse.code ? 'erreur' : coursEtatErreur(x); }
+  tbF.charge = false; tbRendre(k);
+}
+function tbOuvrirFiche(k, code) { const e = tb[k]; e.fiche = String(code); e.focusCarte = String(code); tbRendre(k); window.scrollTo && window.scrollTo(0, 0); if (!tbF.donnees || tbF.etat === 'vide') tbChargerFiches(k); }
+function tbFermerFiche(k) { const e = tb[k]; e.fiche = ''; tbRendre(k); const b = [...document.querySelectorAll('#vue-' + k + ' .tb-fiche-bouton')].find(x => x.dataset.code === e.focusCarte); if (b) b.focus(); }
+function tbFiche(k, code) {
+  const e = tb[k], f = tbFicheDe(code), sec = coursEl('div', 'tb-fiche');
+  const tete = coursEl('div', 'cr-tete'); const ret = coursEl('button', 'cr-maj', 'Retour à la liste'); ret.type = 'button'; ret.onclick = () => tbFermerFiche(k); tete.appendChild(ret); sec.appendChild(tete);
+  if (!f) {
+    const n = coursEl('p', 'cr-note', tbF.charge ? 'Chargement de la fiche…' : tbF.donnees ? 'Pas encore de fiche' : tbF.etat === 'vide' ? 'Chargement de la fiche…' : 'Pas encore de fiche : les fiches n\'ont pas pu être chargées (' + (tbF.etat === 'indispo' ? 'le serveur ne les connaît pas encore' : 'serveur injoignable ou erreur') + ').');
+    n.setAttribute('role', 'status'); sec.appendChild(n); if (tbF.donnees) sec.appendChild(coursEl('p', 'tb-code', code)); return sec;
+  }
+  const h = coursEl('h2', 'vf-titre', f.nom || f.code); h.tabIndex = -1; h.id = 'tb-fiche-titre'; h.appendChild(coursEl('span', 'tb-code', f.code)); sec.appendChild(h);
+  const badges = coursEl('div', 'tb-badges'); [f.poche, f.type, f.taille && 'Taille : ' + f.taille, f.pays].forEach(b => { if (b) badges.appendChild(coursEl('span', 'vf-amf', b)); });
+  if (badges.children.length) sec.appendChild(badges);
+  if (f.a_verifier.toLowerCase() === 'oui') { const a = coursEl('p', 'cr-note', 'À vérifier : cette fiche contient des éléments incertains. Contrôle les sources avant de t\'y fier.'); a.setAttribute('role', 'status'); sec.appendChild(a); }
+  [['Ce que fait l\'entreprise', f.fait], ['Pourquoi elle est dans la liste', f.pourquoi], ['Risques principaux', f.risques], ['Sources', f.sources]].forEach(([n, v]) => { if (!v) return; sec.appendChild(coursEl('h3', 'vf-titre', n)); sec.appendChild(coursEl('p', '', v)); });
+  sec.appendChild(coursEl('p', 'vf-info', (tbF.donnees && tbF.donnees.avertissement) || 'Information pour comprendre, jamais un conseil d\'achat ni de vente.'));
+  return sec;
 }
 function tbOuvrir(k) { tbCreerVues(); tbRendre(k); tbCharger(k); }
 function tbMessage(k, e) {
   const nom = tbDef(k)[2];
+  if (e.code === 'non_partage') return 'Le serveur ne peut pas lire le classeur : il n\'est pas encore partagé avec le compte de lecture du serveur.';
+  if (e.code === 'structure') return 'Le serveur a lu l\'onglet, mais sa forme n\'est pas celle attendue.';
+  if (e.code === 'indisponible') return 'La lecture du tableur est impossible pour le moment : réessaie dans une minute.';
+  if (e.code && e.code !== 'non_configure') return nom + ' : ' + (e.msg || 'le serveur a répondu une erreur') + '.';
   if (e.etat === 'indispo' || e.code === 'non_configure') return 'Le tableur n\'est pas encore branché sur le serveur : ' + nom + ' sera disponible dès que le serveur connaîtra le classeur.';
   if (e.code === 'non_partage') return 'Le serveur ne peut pas lire le classeur : il n\'est pas encore partagé avec le compte de lecture du serveur.';
   if (e.code === 'structure') return 'Le serveur a lu l\'onglet, mais sa forme n\'est pas celle attendue.';
@@ -941,8 +983,9 @@ function tbMessage(k, e) {
 }
 // Variation : le signe est dans le texte (+ / −) ; la couleur n'est qu'un renfort.
 const tbSigne = v => /^[-−–]/.test(v) ? 'baisse' : /^\+?\s*[1-9]|^\+?\s*0[.,]\d*[1-9]/.test(v) ? 'hausse' : '';
-function tbCarte(c) {
+function tbCarte(c, k) {
   const li = coursEl('li', 'vf-art tb-carte'), t = coursEl('strong', '', c.valeur);
+  if (c.code) { li.classList.add('tb-cliquable'); li.onclick = ev => { if (!ev.target.closest('button')) tbOuvrirFiche(k, c.code); }; }
   if (c.code) t.appendChild(coursEl('span', 'tb-code', c.code));
   li.appendChild(t);
   const badges = coursEl('div', 'tb-badges');
@@ -956,12 +999,14 @@ function tbCarte(c) {
   if (c.fraicheur) li.appendChild(coursEl('small', '', 'Fraîcheur : ' + c.fraicheur));
   if (c.pourquoi) li.appendChild(coursEl('p', '', c.pourquoi));
   c.autres.forEach(a => li.appendChild(coursEl('small', '', a.k + ' : ' + a.v)));
+  if (c.code) { const b = coursEl('button', 'tb-ecarter tb-fiche-bouton', 'Voir la fiche'); b.type = 'button'; b.dataset.code = c.code; b.setAttribute('aria-label', 'Voir la fiche de ' + c.valeur); b.onclick = () => tbOuvrirFiche(k, c.code); li.appendChild(b); }
   return li;
 }
 function tbRendre(k) {
   const v = $('vue-' + k); if (!v || !document.body.classList.contains(k)) return;
   const e = tb[k], d = e.donnees, def = tbDef(k);
   v.textContent = '';
+  if (e.fiche) { v.appendChild(tbFiche(k, e.fiche)); const h = $('tb-fiche-titre'); if (h) h.focus(); return; }
   const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
   const maj = coursEl('button', 'cr-maj', e.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = e.charge; maj.onclick = () => tbCharger(k); tete.appendChild(maj);
   v.appendChild(tete);
@@ -974,7 +1019,7 @@ function tbRendre(k) {
   if (d.explication) v.appendChild(coursEl('p', 'vf-sources', d.explication));
   const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', def[2]);
   if (!d.cartes.length) ul.appendChild(coursEl('li', 'cr-vide', 'Aucune valeur dans cet onglet.'));
-  d.cartes.forEach(c => ul.appendChild(tbCarte(c)));
+  d.cartes.forEach(c => ul.appendChild(tbCarte(c, k)));
   v.appendChild(ul);
   v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé.'));
 }
@@ -1952,7 +1997,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.7.6';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.7.7';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

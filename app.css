@@ -591,6 +591,10 @@ body.en-selection #flux .bulle[data-id], body.en-selection #vue-maintenance .bul
 @media (min-width: 900px) and (pointer: fine) { #outilfil { padding: 10px 24px 8px; gap: 6px; } #filtres { gap: 6px; } #filtres .pastille, #outilfil button { min-height: 36px; padding: 0 14px; font-size: var(--t-s, var(--t-m)); } }
 /* tuiles Investissement et Suivi cours (V.0.0.7.6) : une carte par valeur du tableur, lecture seule */
 .tb-carte .tb-code { margin-left: 8px; font: 600 var(--t-xs)/16px var(--mono); color: var(--encre-2); }
+.tb-cliquable { cursor: pointer; }
+.tb-fiche { display: flex; flex-direction: column; gap: 8px; }
+.tb-fiche h3 { margin: 8px 0 0; font: 600 var(--t-s)/18px var(--display); }
+.tb-fiche p { margin: 0; overflow-wrap: anywhere; }
 .tb-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .tb-badges .vf-amf { margin-left: 0; }
 .tb-chiffres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin: 4px 0; }
