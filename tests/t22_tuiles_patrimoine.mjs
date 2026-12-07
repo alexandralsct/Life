@@ -22,7 +22,7 @@ export const tests = [{ nom: 'Tuiles Investissement et Suivi cours : le tableur 
   const S = maquette({}), A = await ouvrir(nav, st, profil, S, { init: { investUrl: 'ancien-lien-fictif' } }); const p = A.page;
   verif(await attendre(() => p.$('#fils #tuile-invest') && p.$('#fils #tuile-suivi')), 'deux tuiles dans la grille');
   const t = await p.$$eval('#fils button', l => l.map(b => b.id || ''));
-  verif(t.indexOf('tuile-invest') === t.indexOf('valider') + 1 && t.indexOf('valider') === t.indexOf('candidatures') + 1 && t.indexOf('tuile-suivi') === t.indexOf('tuile-invest') + 1, 'à la suite des tuiles de vues', t);
+  verif(t.indexOf('tuile-invest') === t.indexOf('valider') + 1 && t.indexOf('valider') === t.indexOf('offres') + 1 && t.indexOf('tuile-suivi') === t.indexOf('tuile-invest') + 1, 'à la suite des tuiles de vues', t);
   const g = await p.$$eval('#tuile-invest, #tuile-suivi', l => l.map(b => ({ t: b.querySelector('.nom').textContent, a: b.getAttribute('aria-label'), svg: !!b.querySelector('svg'), h: Math.round(b.getBoundingClientRect().height) })));
   verif(g.map(x => x.t).join('|') === 'Investissement|Suivi cours' && g.every(x => x.svg), 'noms et icônes', g);
   verif(g.every(x => x.h >= (tel ? 44 : 36)), tel ? 'cibles d\'au moins 44 px' : 'cibles d\'au moins 36 px', g);
