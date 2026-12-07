@@ -32,7 +32,7 @@ const FILS = [['general', 'Général'], ['travail', 'Travail'], ['metier', 'Mét
   ['quotidien', 'Quotidien'], ['voyage', 'Voyage'], ['experts', 'Experts'], ['comite', 'Comité'], ['brainstorm', 'Brainstorming'], ['coach', 'Coach']];
 // Cinq tuiles qui ouvrent une vue à part (pas une conversation), à la suite de Coach : [id, nom complet (étiquette), nom de la tuile].
 // Elles ne sont pas dans FILS : pas de balayage entre fils, pas de compte de non-lus, pas de fil enregistré.
-const TUILES_VUES = [['cours', 'Cours', 'Cours'], ['veille', 'Veille finance', 'Veille'], ['offres', 'Offres (toutes provenances)', 'Offres'], ['valider', 'À valider (propositions de la carte de vie)', 'À valider']];
+const TUILES_VUES = [['cours', 'Cours', 'Cours'], ['veille', 'Veille finance', 'Veille'], ['offres', 'Offres (toutes provenances)', 'Offres'], ['valider', 'À valider (propositions de la carte de vie, viager, side business)', 'À valider']];
 // Deux tuiles qui affichent un onglet du tableur dans LIFE (V.0.0.7.6) : [vue, id de la tuile, nom complet, nom de la tuile, onglet demandé au serveur].
 const TUILES_TABLEUR = [['invest', 'tuile-invest', 'Investissement', 'Investissement', 'classement'], ['suivi', 'tuile-suivi', 'Suivi des cours', 'Suivi cours', 'suivi']];
 // Icônes au trait (couleur du texte), une par fil.
@@ -53,7 +53,7 @@ const ICONES = {
   offres: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>',
   invest: '<path d="M12 3v9h9"/><path d="M20.5 15A9 9 0 1 1 9 3.5"/>',
   suivi: '<path d="M4 20h16"/><path d="M7 16V9M7 9v-2M12 15V6M17 17v-6"/><rect x="5.5" y="9" width="3" height="5"/><rect x="10.5" y="7" width="3" height="6"/><rect x="15.5" y="11" width="3" height="4"/>',
-  valider: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>'
+  valider: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
 };
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
 const $ = id => document.getElementById(id);
@@ -1021,56 +1021,97 @@ function tbRendre(k) {
   v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé.'));
 }
 tbCreerVues();
-// ---------- À valider (V.0.0.7.6) : les propositions de la carte de vie, MÊMES données que la carte ----------
-// « À valider » de LIFE et celui de la carte de vie sont un seul et même document (meta/propositions de carte.json). LIFE ne parle jamais
-// à GitHub (CSP inchangée) : le serveur Cocon lit et écrit la carte avec les mêmes règles de fusion que la carte (champ par champ,
-// rien d'écrasé). Une décision prise ici apparaît dans la carte à sa prochaine synchro, et inversement (bouton Actualiser).
-// Textes posés avec textContent ; aucun lien cliquable hors https. Hors ligne : la dernière liste est gardée, mais décider demande le serveur.
-const av = { donnees: store.lire('aValider', null), etat: 'vide', code: '', charge: false, occupe: {}, msg: '' };
+// ---------- À valider (V.0.0.7.6 ; réunit en V.0.0.7.9 carte de vie, viager et side business, MÊME système de validation) ----------
+// Trois provenances, mêmes cartes, mêmes boutons Accepter / Plus tard / Non, une étiquette et des filtres comme dans Offres :
+//  - « Carte de vie » : les propositions de la carte (document meta/propositions de carte.json ; action serveur a_valider, LIFE ne parle jamais à GitHub) ;
+//  - « Viager » : les annonces collectées par la veille viager (action viager) ; Accepter = gardée, Non = écartée ;
+//  - « Side business » : les idées de l'onglet idees_business (action side_business) ; Accepter = validée, Non = refusée.
+// Les offres d'emploi restent dans la tuile « Offres ». Le serveur n'écrit que le statut et les notes d'UNE ligne ; rien n'est contacté ni lancé.
+// Textes posés avec textContent ; liens https seulement. Hors ligne : les dernières listes sont gardées, mais décider demande le serveur.
+const AV_PROV = { carte: 'Carte de vie', viager: 'Viager', sidebiz: 'Side business' };
+const av = { donnees: store.lire('aValider2', null), etats: {}, codes: {}, charge: false, occupe: {}, msg: '', filtre: 'toutes' };
 const AV_CHAMPS = ['id', 'type', 'type_nom', 'titre', 'texte', 'pourquoi', 'source', 'espace', 'horizon'];
+const avT = x => String(x === undefined || x === null ? '' : x);
+const avHttps = x => /^https:\/\/[^\s"'<>]+$/.test(avT(x)) ? avT(x) : '';
 function avNettoyer(l) {
-  const t = x => String(x === undefined || x === null ? '' : x);
-  return (Array.isArray(l) ? l : []).filter(p => p && p.id).slice(0, 100).map(p => { const o = {}; AV_CHAMPS.forEach(f => { o[f] = t(p[f]).slice(0, 700); });
-    o.plus_tard = p.plus_tard === true; o.espaces = (Array.isArray(p.espaces) ? p.espaces : []).slice(0, 12).map(x => t(x).slice(0, 80));
-    o.options = (Array.isArray(p.options) ? p.options : []).slice(0, 8).map(x => t(x).slice(0, 160)); o.lien = /^https:\/\/[^\s"'<>]+$/.test(t(p.lien)) ? t(p.lien) : ''; return o; });
+  return (Array.isArray(l) ? l : []).filter(p => p && p.id).slice(0, 100).map(p => { const o = { src: 'carte' }; AV_CHAMPS.forEach(f => { o[f] = avT(p[f]).slice(0, 700); });
+    o.plus_tard = p.plus_tard === true; o.espaces = (Array.isArray(p.espaces) ? p.espaces : []).slice(0, 12).map(x => avT(x).slice(0, 80));
+    o.options = (Array.isArray(p.options) ? p.options : []).slice(0, 8).map(x => avT(x).slice(0, 160)); o.lien = avHttps(p.lien); return o; });
 }
-async function avCharger() {
-  if (av.charge) return; av.charge = true; avRendre();
-  try {
+function avCarteBase(src, id, titre, detail, pourquoi, lien, plusTard, source) {
+  return { src, id, type: '', type_nom: AV_PROV[src], titre: avT(titre).slice(0, 300), texte: '', pourquoi: avT(pourquoi).slice(0, 700), source: avT(source).slice(0, 60), espace: avT(detail).slice(0, 300), horizon: '',
+    plus_tard: plusTard === true, espaces: [], options: [], lien: avHttps(lien) };
+}
+const AV_SOURCES = [
+  { cle: 'carte', async charger() {
     const j = await appel({ action: 'a_valider', op: 'liste' }, { contrat: false });
     if (!Array.isArray(j.propositions)) throw Object.assign(new Error('action inconnue'), { reponse: j });
-    av.donnees = { jour: String(j.jour || ''), propositions: avNettoyer(j.propositions), anciennes: avNettoyer(j.anciennes) };
-    store.ecrire('aValider', av.donnees, true); av.etat = 'ok'; av.code = '';
-  } catch (e) { av.code = e && e.reponse && e.reponse.code ? String(e.reponse.code) : ''; av.etat = coursEtatErreur(e); }
+    return { propositions: avNettoyer(j.propositions), anciennes: avNettoyer(j.anciennes), jour: avT(j.jour) };
+  } },
+  { cle: 'viager', async charger() {
+    const j = await appel({ action: 'viager', op: 'liste' }, { contrat: false });
+    if (!Array.isArray(j.liste)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    return j.liste.filter(a => a && /^[A-Za-z0-9_.\-]{1,100}$/.test(avT(a.id))).slice(0, 150).map(a => avCarteBase('viager', avT(a.id),
+      [avT(a.commune), avT(a.type_bien)].filter(Boolean).join(' · ') || 'Annonce viager',
+      [a.departement ? 'Dép. ' + avT(a.departement) : '', a.surface_m2 ? avT(a.surface_m2) + ' m²' : '', a.bouquet_eur ? 'Bouquet : ' + avT(a.bouquet_eur) + ' €' : '', a.rente_mensuelle_eur ? 'Rente : ' + avT(a.rente_mensuelle_eur) + ' €/mois' : '',
+        avT(a.occupation), a.age ? 'crédirentier ' + avT(a.age) + ' ans' : '', a.date ? 'détectée le ' + avT(a.date) : ''].filter(Boolean).join(' · '),
+      a.vigilance ? 'À vérifier : ' + avT(a.vigilance) : '', a.lien, a.plus_tard, a.source));
+  } },
+  { cle: 'sidebiz', async charger() {
+    const j = await appel({ action: 'side_business', op: 'liste' }, { contrat: false });
+    if (!Array.isArray(j.liste)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    return j.liste.filter(i => i && /^[A-Za-z0-9_.\-]{1,60}$/.test(avT(i.id)) && avT(i.idee)).slice(0, 100).map(i => avCarteBase('sidebiz', avT(i.id), i.idee,
+      i.score ? 'Score : ' + avT(i.score) + '/100' : '', [i.resultat ? 'Test : ' + avT(i.resultat) : '', avT(i.notes)].filter(Boolean).join(' · '), '', i.plus_tard, ''));
+  } },
+];
+async function avCharger() {
+  if (av.charge) return; av.charge = true; avRendre();
+  const d = av.donnees || { carte: { propositions: [], anciennes: [], jour: '' }, viager: [], sidebiz: [] };
+  await Promise.all(AV_SOURCES.map(async s => {
+    try { d[s.cle] = await s.charger(); av.etats[s.cle] = 'ok'; av.codes[s.cle] = ''; }
+    catch (e) { av.codes[s.cle] = e && e.reponse && e.reponse.code ? String(e.reponse.code) : ''; av.etats[s.cle] = coursEtatErreur(e); }
+  }));
+  av.donnees = d; store.ecrire('aValider2', d, true);
   av.charge = false; avRendre();
 }
 function avOuvrir() { av.msg = ''; avRendre(); avCharger(); }
+const avCle = p => p.src + ':' + p.id;
+const avTout = () => { const d = av.donnees; return d ? (d.carte ? d.carte.propositions.concat(d.carte.anciennes) : []).concat(d.viager || [], d.sidebiz || []) : []; };
+function avRetirer(p) {
+  const d = av.donnees; if (!d) return;
+  if (p.src === 'carte') { d.carte.propositions = d.carte.propositions.filter(x => x.id !== p.id); d.carte.anciennes = d.carte.anciennes.filter(x => x.id !== p.id); }
+  else d[p.src] = d[p.src].filter(x => x.id !== p.id);
+  store.ecrire('aValider2', d, true);
+}
 async function avDecider(p, etat, texte) {
-  if (av.occupe[p.id]) return; av.occupe[p.id] = true; av.msg = ''; avRendre();
+  const k = avCle(p); if (av.occupe[k]) return; av.occupe[k] = true; av.msg = ''; avRendre();
   try {
-    const j = await appel({ action: 'a_valider', op: 'decider', id: p.id, etat, texte: etat === 'acceptee' ? texte : undefined }, { contrat: false });
-    if (av.donnees) { av.donnees.propositions = av.donnees.propositions.filter(x => x.id !== p.id); av.donnees.anciennes = av.donnees.anciennes.filter(x => x.id !== p.id); store.ecrire('aValider', av.donnees, true); }
+    const demande = p.src === 'carte' ? { action: 'a_valider', op: 'decider', id: p.id, etat, texte: etat === 'acceptee' ? texte : undefined }
+      : { action: p.src === 'viager' ? 'viager' : 'side_business', op: 'decider', id: p.id, etat };
+    const j = await appel(demande, { contrat: false });
+    if (etat === 'plus_tard' && p.src !== 'carte') { p.plus_tard = true; store.ecrire('aValider2', av.donnees, true); } else avRetirer(p);
     av.msg = String(j.message || 'Fait.');
   } catch (e) { av.msg = String((e && e.reponse && e.reponse.erreur) || 'Impossible pour l\'instant : réessaie dans une minute.'); }
-  delete av.occupe[p.id]; avRendre();
+  delete av.occupe[k]; avRendre();
 }
-function avMessage() {
-  if (av.etat === 'indispo' || av.code === 'non_configure') return 'À valider n\'est pas encore branché : le serveur n\'a pas encore le droit de lire la carte (jeton à poser sur Cocon).';
-  if (av.code === 'non_partage') return 'Le serveur ne peut pas lire la carte : son jeton n\'a pas accès au dépôt de données.';
-  if (av.code === 'version') return 'La carte demande une version plus récente que celle que le serveur sait écrire.';
-  if (av.etat === 'hors') return 'À valider n\'a pas pu être chargé : le serveur ne répond pas.';
-  return 'À valider n\'a pas pu être chargé : ' + (av.code ? 'le serveur a refusé.' : 'le serveur a répondu une erreur.');
+function avMessage(cle) {
+  const e = av.etats[cle], c = av.codes[cle], nom = AV_PROV[cle];
+  if (e === 'indispo' || c === 'non_configure') return cle === 'carte' ? 'À valider n\'est pas encore branché : le serveur n\'a pas encore le droit de lire la carte (jeton à poser sur Cocon).' : nom + ' : pas encore disponible, le serveur ne connaît pas encore cette liste.';
+  if (c === 'non_partage') return 'Le serveur ne peut pas lire la carte : son jeton n\'a pas accès au dépôt de données.';
+  if (c === 'version') return 'La carte demande une version plus récente que celle que le serveur sait écrire.';
+  if (e === 'hors') return nom + ' : le serveur ne répond pas.';
+  return nom + ' n\'a pas pu être chargé : ' + (c ? 'le serveur a refusé.' : 'le serveur a répondu une erreur.');
 }
 function avCarte(p) {
-  const li = coursEl('li', 'vf-art av-prop'), occ = !!av.occupe[p.id];
-  li.appendChild(coursEl('small', '', [p.type_nom, p.espace, p.horizon, p.source, p.plus_tard ? 'remise à plus tard' : ''].filter(Boolean).join(' · ')));
-  if (p.titre) li.appendChild(coursEl('strong', '', p.titre));
+  const li = coursEl('li', 'vf-art av-prop'), k = avCle(p), occ = !!av.occupe[k];
+  li.appendChild(coursEl('small', '', [p.src === 'carte' ? p.type_nom : '', p.espace, p.horizon, p.source, p.plus_tard && p.src === 'carte' ? 'remise à plus tard' : ''].filter(Boolean).join(' · ')));
+  if (p.titre) { const t = coursEl('strong', '', p.titre); t.appendChild(coursEl('span', 'vf-amf', AV_PROV[p.src])); if (p.plus_tard && p.src !== 'carte') t.appendChild(coursEl('span', 'vf-amf', 'Plus tard')); li.appendChild(t); }
   let ed = null;
   if (p.texte) { ed = document.createElement(p.texte.length > 80 ? 'textarea' : 'input'); ed.value = p.texte; ed.className = 'av-texte'; ed.setAttribute('aria-label', 'Texte proposé, modifiable'); if (ed.tagName === 'TEXTAREA') ed.rows = 3; ed.disabled = occ; li.appendChild(ed); }
   if (p.espaces.length) li.appendChild(coursEl('p', '', 'Espaces : ' + p.espaces.join(', ')));
   if (p.options.length) li.appendChild(coursEl('p', '', 'Options : ' + p.options.join(' · ')));
   if (p.pourquoi) li.appendChild(coursEl('p', '', p.pourquoi));
-  if (p.lien) { const a = document.createElement('a'); a.href = p.lien; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Ouvrir le lien'; li.appendChild(a); }
+  if (p.lien) { const a = document.createElement('a'); a.href = p.lien; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = p.src === 'carte' ? 'Ouvrir le lien' : 'Ouvrir'; li.appendChild(a); }
   const act = coursEl('div', 'cd-actions');
   [['Accepter', 'cd-oui', 'acceptee'], ['Plus tard', '', 'plus_tard'], ['Non', 'cd-non', 'refusee']].forEach(([n, c, etat]) => {
     const b = coursEl('button', c, occ ? 'Un instant…' : n); b.type = 'button'; b.disabled = occ; b.setAttribute('aria-label', n + ' : ' + (p.titre || p.texte || p.type_nom));
@@ -1079,7 +1120,7 @@ function avCarte(p) {
   return li;
 }
 function avRendre() {
-  const d = av.donnees, n = d ? d.propositions.length + d.anciennes.length : 0, b = $('valider');
+  const d = av.donnees, tout = avTout(), n = tout.length, b = $('valider');
   if (b) { let x = b.querySelector('.badge'); if (n && !x) { x = document.createElement('span'); x.className = 'badge'; x.setAttribute('aria-hidden', 'true'); b.appendChild(x); } if (x) { if (n) x.textContent = n > 99 ? '99+' : n; else x.remove(); }
     b.setAttribute('aria-label', 'À valider' + (n ? ', ' + n + ' en attente' : '')); }
   const v = $('vue-valider'); if (!v || !document.body.classList.contains('valider')) return;
@@ -1087,17 +1128,28 @@ function avRendre() {
   const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
   const maj = coursEl('button', 'cr-maj', av.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = av.charge; maj.onclick = avCharger; tete.appendChild(maj);
   v.appendChild(tete);
-  if (av.etat !== 'ok' && av.etat !== 'vide') {
-    const note = coursEl('p', 'cr-note', d && av.etat === 'hors' ? 'Hors ligne : la dernière liste gardée sur cet appareil est affichée (décider demande le serveur).' : avMessage()); note.setAttribute('role', 'status'); v.appendChild(note);
-  } else if (av.charge && !d) { const c = coursEl('p', 'cr-note', 'Chargement de la carte…'); c.setAttribute('role', 'status'); v.appendChild(c); }
+  AV_SOURCES.forEach(s => { const e = av.etats[s.cle]; if (e && e !== 'ok') {
+    const note = coursEl('p', 'cr-note', d && e === 'hors' ? AV_PROV[s.cle] + ' : hors ligne, dernière liste gardée sur cet appareil (décider demande le serveur).' : avMessage(s.cle)); note.setAttribute('role', 'status'); v.appendChild(note); } });
+  if (av.charge && !d) { const c = coursEl('p', 'cr-note', 'Chargement…'); c.setAttribute('role', 'status'); v.appendChild(c); }
   if (av.msg) { const m = coursEl('p', 'cr-note', av.msg); m.setAttribute('role', 'status'); v.appendChild(m); }
   if (!d) return;
+  const nb = k => tout.filter(p => p.src === k).length;
+  if (av.filtre !== 'toutes' && !AV_PROV[av.filtre]) av.filtre = 'toutes';
+  const vues = av.filtre === 'toutes' ? tout : tout.filter(p => p.src === av.filtre);
   v.appendChild(coursEl('h2', 'vf-titre', n ? 'À valider — ' + n + (n > 1 ? ' propositions' : ' proposition') : 'À valider — rien en attente'));
-  v.appendChild(coursEl('p', 'vf-date', 'Mêmes propositions que dans la carte de vie : ce que tu décides ici y apparaît (et inversement) après Actualiser. Rien n\'entre dans ta carte sans ton accord.'));
-  const liste = (titre, l) => { if (!l.length) return; if (titre) v.appendChild(coursEl('h3', 'vf-jour', titre));
-    const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', titre || 'Propositions à valider'); l.forEach(p => ul.appendChild(avCarte(p))); v.appendChild(ul); };
-  liste('', d.propositions); liste('Plus anciennes (plus de 7 jours) · ' + d.anciennes.length, d.anciennes);
-  if (!n) v.appendChild(coursEl('p', 'cr-vide', 'Tout est traité. Les prochaines propositions arriveront ici et dans la carte.'));
+  v.appendChild(coursEl('p', 'vf-date', 'Un seul système pour tout ce qui n\'est pas une offre d\'emploi : propositions de la carte de vie (mêmes que dans la carte), annonces viager, idées de side business. Accepter, Plus tard ou Non : rien n\'est envoyé ni contacté.'));
+  const corps = coursEl('div', 'of-corps'), fl = coursEl('div', 'of-filtres'); fl.setAttribute('role', 'group'); fl.setAttribute('aria-label', 'Filtrer par provenance');
+  [['toutes', 'Toutes', n]].concat(Object.keys(AV_PROV).map(k => [k, AV_PROV[k], nb(k)])).forEach(([k, nom, c]) => {
+    const bt = coursEl('button', 'of-filtre', nom + ' (' + c + ')'); bt.type = 'button'; bt.setAttribute('aria-pressed', String(av.filtre === k)); bt.onclick = () => { av.filtre = k; avRendre(); }; fl.appendChild(bt); });
+  corps.appendChild(fl);
+  const ul = coursEl('ul', 'vf-liste of-liste'); ul.setAttribute('aria-label', 'Propositions à valider');
+  const anc = d.carte ? d.carte.anciennes : [], ancIds = new Set(anc.map(p => avCle(p)));
+  vues.filter(p => !ancIds.has(avCle(p))).forEach(p => ul.appendChild(avCarte(p)));
+  corps.appendChild(ul);
+  const vAnc = vues.filter(p => ancIds.has(avCle(p)));
+  if (vAnc.length) { corps.appendChild(coursEl('h3', 'vf-jour', 'Plus anciennes (plus de 7 jours) · ' + vAnc.length)); const u2 = coursEl('ul', 'vf-liste'); u2.setAttribute('aria-label', 'Plus anciennes'); vAnc.forEach(p => u2.appendChild(avCarte(p))); corps.appendChild(u2); }
+  if (!vues.length) ul.appendChild(coursEl('li', 'cr-vide', av.charge ? '' : 'Tout est traité. Les prochaines propositions arriveront ici.'));
+  v.appendChild(corps);
 }
 let sigBrief = null, sigMaint = null;
 function afficherVues() {
@@ -1324,6 +1376,8 @@ function vfArticle(ul, a) {
 // candidater = PRÉPARER seulement (le serveur passe l'offre en a_candidater, [ACTION] candidature crée un brouillon plus tard : rien n'est envoyé).
 // Textes posés avec textContent. Hors ligne : les dernières listes reçues sont gardées sur l'appareil.
 const OFFRES_PROV = { carte: 'Carte de vie', public: 'Fonction publique', prive: 'Privé France', monde: 'Étranger', free: 'Freelance' };
+// Provenances qui n'apparaissent QUE quand le serveur les fournit (champ « provenance » d'une offre privée) : Étranger (monde entier), Freelance (sans plancher).
+const PROV_OPTIONNELLES = ['monde', 'free'];
 const offs = { listes: store.lire('offres2', null) || {}, etats: {}, charge: false, filtre: 'toutes', occupe: {}, msg: {} };
 const offsTxt = x => String(x === undefined || x === null ? '' : x);
 const offsLien = x => /^https:\/\/[^\s"'<>]+$/.test(offsTxt(x)) ? offsTxt(x) : '';
@@ -1331,14 +1385,14 @@ const SOURCES_OFFRES = [
   { cle: 'public', async charger() {
     const j = await appel({ action: 'offres_public', op: 'liste' }, { contrat: false });
     if (!Array.isArray(j.liste) || !j.resume) throw Object.assign(new Error('action inconnue'), { reponse: j });
-    return j.liste.filter(o => o && o.intitule && o.reference).slice(0, 150).map(o => ({ cle: 'public:' + offsTxt(o.reference), src: 'public', id: offsTxt(o.reference),
+    return j.liste.filter(o => o && o.intitule && o.reference).slice(0, 150).map(o => ({ cle: 'public:' + offsTxt(o.reference), liste: 'public', src: 'public', id: offsTxt(o.reference),
       titre: offsTxt(o.intitule), org: offsTxt(o.organisme), lieu: offsTxt(o.lieu || o.departement), lien: offsLien(o.lien), fin: offsTxt(o.date_fin),
       nouveau: o.nouvelle === true, zone: o.zone === true, score: 0, detail: [o.versant, o.metier, o.teletravail ? 'télétravail : ' + o.teletravail : ''].filter(Boolean).join(' · ') }));
   } },
   { cle: 'prive', async charger() {
     const j = await appel({ action: 'candidater', op: 'liste' }, { contrat: false });
     if (!Array.isArray(j.offres)) throw Object.assign(new Error('action inconnue'), { reponse: j });
-    return j.offres.filter(o => o && /^OFF-[A-Za-z0-9-]{3,48}$/.test(offsTxt(o.id))).slice(0, 80).map(o => ({ cle: 'prive:' + offsTxt(o.id), src: 'prive', id: offsTxt(o.id),
+    return j.offres.filter(o => o && /^OFF-[A-Za-z0-9-]{3,48}$/.test(offsTxt(o.id))).slice(0, 80).map(o => ({ cle: 'prive:' + offsTxt(o.id), liste: 'prive', src: PROV_OPTIONNELLES.includes(offsTxt(o.provenance)) ? offsTxt(o.provenance) : 'prive', id: offsTxt(o.id),
       titre: offsTxt(o.titre) || 'Sans titre', org: offsTxt(o.entreprise), lieu: offsTxt(o.lieu), lien: offsLien(o.url), fin: '', nouveau: true, zone: false,
       score: Number(o.score) || 0, detail: [o.contrat, o.raison].filter(Boolean).join(' · ') }));
   } },
@@ -1358,9 +1412,9 @@ const offsTout = () => SOURCES_OFFRES.flatMap(s => offs.listes[s.cle] || []);
 async function offsDecider(o, op) {
   if (offs.occupe[o.cle]) return; offs.occupe[o.cle] = true; offs.msg[o.cle] = null; offsRendre();
   try {
-    const j = o.src === 'public' ? await appel({ action: 'offres_public', op: 'ecarter', reference: o.id }, { contrat: false })
+    const j = o.liste === 'public' ? await appel({ action: 'offres_public', op: op === 'candidater' ? 'candidater' : 'ecarter', reference: o.id }, { contrat: false })
       : await appel({ action: 'candidater', op: op === 'candidater' ? 'oui' : 'non', id: o.id }, { contrat: false });
-    if (op === 'ecarter') { offs.listes[o.src] = (offs.listes[o.src] || []).filter(x => x.cle !== o.cle); store.ecrire('offres2', offs.listes, true); }
+    if (op === 'ecarter') { offs.listes[o.liste] = (offs.listes[o.liste] || []).filter(x => x.cle !== o.cle); store.ecrire('offres2', offs.listes, true); }
     offs.msg[o.cle] = { ok: true, t: op === 'ecarter' ? 'Écartée : elle ne reviendra pas dans la liste.' : String(j.message || 'Candidature demandée : un brouillon (CV et portfolio) sera préparé au prochain passage, rien n\'est envoyé.') };
   } catch (e) { offs.msg[o.cle] = { ok: false, t: String((e && e.reponse && e.reponse.erreur) || 'Impossible pour l\'instant : réessaie dans une minute.') }; }
   delete offs.occupe[o.cle]; offsRendre();
@@ -1369,7 +1423,7 @@ function offsBouton(classe, texte, label, off, fn) { const b = coursEl('button',
 function offsCarte(o) {
   const li = coursEl('li', 'vf-art'), t = coursEl('strong', '', o.titre);
   t.appendChild(coursEl('span', 'vf-amf', OFFRES_PROV[o.src]));
-  if (o.nouveau && o.src === 'public') t.appendChild(coursEl('span', 'vf-amf', 'Nouvelle'));
+  if (o.nouveau && o.liste === 'public') t.appendChild(coursEl('span', 'vf-amf', 'Nouvelle'));
   if (o.zone) t.appendChild(coursEl('span', 'vf-amf', 'Zone prioritaire'));
   if (o.score) t.appendChild(coursEl('span', 'vf-amf', o.score + '/10'));
   li.appendChild(t);
@@ -1377,10 +1431,10 @@ function offsCarte(o) {
   if (o.detail) li.appendChild(coursEl('p', '', o.detail));
   const m = offs.msg[o.cle];
   if (m) { const n = coursEl('p', 'cr-note', m.t); n.setAttribute('role', 'status'); li.appendChild(n); }
-  if (!(m && m.ok && o.src === 'prive')) {
+  if (!(m && m.ok)) {
     const occ = !!offs.occupe[o.cle], nom = o.titre, act = coursEl('div', 'cd-actions');
     if (o.lien) { const a = coursEl('a', 'of-ouvrir', 'Ouvrir'); a.href = o.lien; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ouvrir l\'offre : ' + nom); act.appendChild(a); }
-    if (o.src === 'prive') act.appendChild(offsBouton('cd-oui', occ ? 'Un instant…' : 'Candidater', 'Candidater (préparer seulement) : ' + nom, occ || !o.lien, () => offsDecider(o, 'candidater')));
+    act.appendChild(offsBouton('cd-oui', occ ? 'Un instant…' : 'Candidater', 'Candidater (préparer seulement) : ' + nom, occ || !o.lien, () => offsDecider(o, 'candidater')));
     act.appendChild(offsBouton('tb-ecarter', 'Écarter', 'Écarter l\'offre « ' + nom + ' »', occ, () => offsDecider(o, 'ecarter')));
     li.appendChild(act);
   }
@@ -1396,11 +1450,12 @@ function offsRendre() {
   SOURCES_OFFRES.forEach(s => { const e = offs.etats[s.cle]; if (e && e !== 'ok') {
     const n = coursEl('p', 'cr-note', OFFRES_PROV[s.cle] + ' : ' + (offs.listes[s.cle] ? 'hors ligne, dernière liste gardée sur cet appareil.' : 'offres ' + (MSG_OFFS[e] || MSG_OFFS.erreur) + '.')); n.setAttribute('role', 'status'); v.appendChild(n); } });
   const tout = offsTout(), nb = k => tout.filter(o => o.src === k).length;
-  if (offs.filtre !== 'toutes' && !SOURCES_OFFRES.some(s => s.cle === offs.filtre)) offs.filtre = 'toutes';
+  const provs = SOURCES_OFFRES.map(s => s.cle).concat(PROV_OPTIONNELLES.filter(k => nb(k) > 0));   // Étranger et Freelance : seulement si le serveur en fournit
+  if (offs.filtre !== 'toutes' && !provs.includes(offs.filtre)) offs.filtre = 'toutes';
   const vues = tout.filter(o => offs.filtre === 'toutes' || o.src === offs.filtre).sort((a, b) => (b.nouveau - a.nouveau) || (b.score - a.score));
   v.appendChild(coursEl('h2', 'vf-titre', 'Offres — ' + vues.length + ' ' + (vues.length > 1 ? 'offres' : 'offre')));
   const corps = coursEl('div', 'of-corps'), fl = coursEl('div', 'of-filtres'); fl.setAttribute('role', 'group'); fl.setAttribute('aria-label', 'Filtrer par provenance');
-  [['toutes', 'Toutes', tout.length]].concat(SOURCES_OFFRES.map(s => [s.cle, OFFRES_PROV[s.cle], nb(s.cle)])).forEach(([k, nom, n]) => {
+  [['toutes', 'Toutes', tout.length]].concat(provs.map(k => [k, OFFRES_PROV[k], nb(k)])).forEach(([k, nom, n]) => {
     const b = coursEl('button', 'of-filtre', nom + ' (' + n + ')'); b.type = 'button'; b.setAttribute('aria-pressed', String(offs.filtre === k)); b.onclick = () => { offs.filtre = k; offsRendre(); }; fl.appendChild(b); });
   corps.appendChild(fl);
   const ul = coursEl('ul', 'vf-liste of-liste'); ul.setAttribute('aria-label', 'Offres');
@@ -1952,7 +2007,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.7.8';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.7.9';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

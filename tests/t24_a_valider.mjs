@@ -1,10 +1,20 @@
 // V.0.0.7.6 : tuile « À valider » dans LIFE = les MÊMES propositions que la carte de vie (action serveur a_valider ; LIFE ne parle jamais à GitHub).
+// V.0.0.7.9 : « À valider » réunit carte de vie, viager et side business (mêmes cartes, mêmes boutons, étiquettes et filtres).
 import { fauxServeur, ouvrir, attendre, pause } from './outils.mjs';
 
 const P = (id, o = {}) => Object.assign({ id, type: 'tache', type_nom: 'Tâche', titre: 'Titre ' + id, texte: 'Texte ' + id, pourquoi: '', source: 'proposé par l\'IA', espace: 'Maison', horizon: '', plus_tard: false, espaces: [], options: [], lien: '' }, o);
 function maquette(mode = {}) {
-  const S = fauxServeur(); S.av = []; let liste = [P('p1'), P('p2', { type: 'decision', type_nom: 'Décision', options: ['A', 'B'], texte: 'Choisir <i>x</i>', lien: 'javascript:alert(1)' })], anciennes = [P('p9', { titre: 'Vieille' })];
+  const S = fauxServeur(); S.av = []; S.autres = []; let liste = [P('p1'), P('p2', { type: 'decision', type_nom: 'Décision', options: ['A', 'B'], texte: 'Choisir <i>x</i>', lien: 'javascript:alert(1)' })], anciennes = [P('p9', { titre: 'Vieille' })];
   S.repondre = c => {
+    if (c.action === 'viager' || c.action === 'side_business') {
+      S.autres.push(c);
+      if (!mode.autres) return c.op === 'liste' ? { ok: true, liste: [], resume: {}, jour: '2026-12-07' } : { ok: true, message: 'ok' };
+      if (c.op === 'liste') return { ok: true, jour: '2026-12-07', resume: {}, liste: c.action === 'viager' ? [
+        { id: 'VIA-1', commune: 'Vannes', departement: '56', type_bien: 'maison', surface_m2: '90', bouquet_eur: '30000', rente_mensuelle_eur: '300', occupation: 'occupé', age: '82', vigilance: 'toiture <b>x</b>', source: 'viagimmo', date: '2026-12-01', plus_tard: false, lien: 'https://exemple.test/a1' },
+        { id: 'VIA-2', commune: 'Brest', plus_tard: true, lien: 'javascript:alert(1)' }] : [
+        { id: 'I1', idee: 'Visites <i>3D</i>', score: 62, plus_tard: false, resultat: 'test fait', notes: '' }] };
+      return mode.refusAutres ? { ok: false, erreur: 'écriture du classeur impossible : réessaie dans une minute' } : { ok: true, message: 'Enregistré.' };
+    }
     if (c.action !== 'a_valider') return null;
     S.av.push(c);
     if (mode.erreur) return { ok: false, code: mode.erreur, erreur: 'refus' };
@@ -66,3 +76,43 @@ export const tests = [{ nom: 'À valider : propositions de la carte, Accepter / 
   verif(/espace introuvable/.test(await p.$eval('#vue-valider .cr-note', e => e.textContent)), 'raison affichée');
   await A.ctx.close();
 } }];
+
+tests.push({ nom: 'À valider : viager et side business avec le même système (étiquettes, filtres, Accepter / Plus tard / Non)', f: async ({ nav, st, profil, tel, verif }) => {
+  const S = maquette({ autres: true }), A = await ouvrir(nav, st, profil, S), p = A.page;
+  await p.evaluate(() => document.getElementById('valider').click());
+  verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-valider .av-prop').length === 6)), '3 de la carte + 2 viager + 1 idée', await p.$$eval('#vue-valider .av-prop', l => l.length));
+  const fl = await p.$$eval('#vue-valider .of-filtre', l => l.map(b => b.textContent));
+  verif(fl.join('|') === 'Toutes (6)|Carte de vie (3)|Viager (2)|Side business (1)', 'filtres de provenance avec compteurs', fl);
+  const h = await p.$eval('#vue-valider .of-filtre', b => Math.round(b.getBoundingClientRect().height)); verif(h >= (tel ? 44 : 36), 'cible assez grande', h);
+  verif((await p.$eval('#valider .badge', e => e.textContent)) === '6', 'numéro sur la tuile = total');
+  await p.evaluate(() => document.querySelectorAll('#vue-valider .of-filtre')[2].click());
+  verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-valider .av-prop').length === 2)), 'filtre Viager : 2 annonces');
+  verif(await p.evaluate(() => [...document.querySelectorAll('#vue-valider .av-prop strong')].every(s => /Viager/.test(s.textContent))), 'étiquette de provenance');
+  const liens = await p.$$eval('#vue-valider .av-prop a', l => l.map(a => [a.href, a.target, a.rel]));
+  verif(liens.length === 1 && liens[0][0] === 'https://exemple.test/a1' && /noopener/.test(liens[0][2]), 'seul le lien https s\'ouvre', liens);
+  verif(!(await p.$('#vue-valider b')) && !(await p.$('#vue-valider i')), 'texte en textContent');
+  const bt = await p.$$eval('#vue-valider .av-prop:first-child .cd-actions button', l => l.map(b => [b.textContent, Math.round(b.getBoundingClientRect().height)]));
+  verif(bt.map(b => b[0]).join('|') === 'Accepter|Plus tard|Non' && bt.every(b => b[1] >= (tel ? 44 : 36)), 'mêmes trois boutons', bt);
+  await p.evaluate(() => document.querySelector('#vue-valider .av-prop:first-child .cd-oui').click());
+  verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-valider .av-prop').length === 1)), 'annonce acceptée : disparaît');
+  await p.evaluate(() => [...document.querySelectorAll('#vue-valider .av-prop:first-child .cd-actions button')].find(b => b.textContent === 'Plus tard').click());
+  await attendre(() => p.evaluate(() => /Plus tard/.test(document.querySelector('#vue-valider .av-prop strong').textContent) && document.querySelectorAll('#vue-valider .av-prop').length === 1));
+  await p.evaluate(() => document.querySelectorAll('#vue-valider .of-filtre')[3].click());
+  await attendre(() => p.evaluate(() => /Visites/.test(document.querySelector('#vue-valider .av-prop').textContent)));
+  await p.evaluate(() => document.querySelector('#vue-valider .av-prop .cd-non').click());
+  await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-valider .av-prop').length === 0));
+  const d = S.autres.filter(c => c.op === 'decider').map(c => c.action + ':' + c.id + ':' + c.etat);
+  verif(d.join('|') === 'viager:VIA-1:acceptee|viager:VIA-2:plus_tard|side_business:I1:refusee', 'décisions envoyées à la bonne action', d);
+  verif(S.autres.every(c => ['liste', 'decider'].includes(c.op)), 'aucune autre opération');
+  verif(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne déborde');
+  await A.ctx.close();
+} });
+tests.push({ nom: 'À valider : viager ou side business inconnus du serveur = la carte reste utilisable, message clair', f: async ({ nav, st, profil, verif }) => {
+  const S = maquette(), A = await ouvrir(nav, st, profil, S), p = A.page;
+  S.repondre0 = S.repondre; S.repondre = c => (c.action === 'viager' || c.action === 'side_business') ? { ok: false, erreur: 'action inconnue' } : S.repondre0(c);
+  await p.evaluate(() => document.getElementById('valider').click());
+  verif(await attendreCartes(p), 'les propositions de la carte s\'affichent');
+  verif(await attendre(() => p.evaluate(() => /Viager : pas encore disponible/.test(document.getElementById('vue-valider').textContent))), 'message clair pour viager');
+  verif(await p.$$eval('#vue-valider .av-prop', l => l.length) === 3, 'carte inchangée');
+  await A.ctx.close();
+} });

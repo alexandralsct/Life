@@ -1,3 +1,4 @@
+// V.0.0.7.9 : Candidater aussi pour la fonction publique (op candidater de l'action offres_public) ; Étranger et Freelance seulement si le serveur les fournit.
 // V.0.0.7.8 : UNE tuile « Offres » (fonction publique + privé France) : provenance, filtres, ouvrir / écarter / candidater (préparer seulement).
 import { fauxServeur, ouvrir, attendre, pause } from './outils.mjs';
 
@@ -7,11 +8,11 @@ const PUB = [
 ];
 const PRI = [{ id: 'OFF-001', titre: 'Projeteur', entreprise: 'Agence C', lieu: 'Nantes', contrat: 'CDI', score: 8, raison: 'Distance courte', url: 'https://exemple.test/offre1' },
   { id: 'OFF-002', titre: 'Sans lien', entreprise: 'Agence D', lieu: '', contrat: '', score: 5, raison: '', url: '' }];
-function maquette(refus) {
+function maquette(refus, extra) {
   const S = fauxServeur(); S.recu = [];
   S.repondre = c => {
     if (c.action === 'offres_public' && c.op === 'liste') return { ok: true, jour: '2026-12-06', liste: PUB, resume: { total: 2, nouvelles: 1, zone: 1 } };
-    if (c.action === 'candidater' && c.op === 'liste') return { ok: true, offres: PRI };
+    if (c.action === 'candidater' && c.op === 'liste') return { ok: true, offres: extra ? PRI.concat(extra) : PRI };
     if (c.action === 'offres_public' || c.action === 'candidater') {
       S.recu.push(c); return refus ? { ok: false, erreur: 'écriture du classeur impossible : réessaie dans une minute' } : { ok: true, message: 'ok' };
     }
@@ -37,8 +38,9 @@ export const tests = [{ nom: 'Offres : une seule tuile, provenances, filtres, li
   verif(liens.length === 2 && liens.every(x => x[1] === '_blank' && /noopener/.test(x[2]) && /^https:/.test(x[0])), 'seuls les liens https s\'ouvrent (javascript: refusé, offre sans lien : pas de lien)', liens);
   verif(!(await p.$('#vue-offres b')), 'texte posé en textContent');
   const cand = await p.$$eval('#vue-offres .cd-oui', l => l.map(b => [b.textContent, b.disabled]));
-  verif(cand.length === 2 && cand.some(x => x[1]) && cand.some(x => !x[1]), 'Candidater seulement sur le privé ; désactivé sans lien', cand);
+  verif(cand.length === 4 && cand.filter(x => x[1]).length === 2 && cand.filter(x => !x[1]).length === 2, 'Candidater sur le public ET le privé ; désactivé sans lien https', cand);
   verif(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne déborde');
+  verif(fl.every(n => !/Étranger|Freelance/.test(n)), 'pas de filtre Étranger ni Freelance tant que le serveur n\'en fournit pas', fl);
   await A.ctx.close();
 } },
 { nom: 'Offres : écarter (public et privé) et candidater envoient la bonne demande, l\'offre écartée disparaît', f: async ({ nav, st, profil, verif }) => {
@@ -52,6 +54,28 @@ export const tests = [{ nom: 'Offres : une seule tuile, provenances, filtres, li
   await p.evaluate(() => { const l = [...document.querySelectorAll('#vue-offres .vf-art')].find(x => /Projeteur/.test(x.textContent)); l.querySelector('.cd-oui').click(); });
   await pause(500);
   verif(S.recu.some(c => c.action === 'candidater' && c.op === 'oui' && c.id === 'OFF-001'), 'candidater = demande « oui » (préparer seulement)', S.recu);
+  await A.ctx.close();
+} },
+{ nom: 'Offres : Candidater sur la fonction publique = op candidater (préparer seulement)', f: async ({ nav, st, profil, verif }) => {
+  const S = maquette(false), A = await ouvrir(nav, st, profil, S), p = A.page; await ouvrirOffres(A);
+  // V.0.0.7.9 : Candidater sur une offre de la fonction publique = op candidater (préparer seulement), l'offre reste, les boutons disparaissent
+  await p.evaluate(() => { const l = [...document.querySelectorAll('#vue-offres .vf-art')].find(x => /Chargé d/.test(x.textContent)); l.querySelector('.cd-oui').click(); });
+  await pause(500);
+  verif(S.recu.some(c => c.action === 'offres_public' && c.op === 'candidater' && c.reference === 'O1'), 'candidater (public) = op candidater avec la référence', S.recu);
+  verif(S.recu.every(c => !/envoyer|publier/.test(JSON.stringify(c))), 'aucune action bloquée envoyée');
+  verif(await p.evaluate(() => { const l = [...document.querySelectorAll('#vue-offres .vf-art')].find(x => /Chargé d/.test(x.textContent)); return !!l && !l.querySelector('button') && /rien n'est envoyé|brouillon|ok/.test(l.textContent); }), 'offre candidatée : message, plus de boutons');
+  await A.ctx.close();
+} },
+{ nom: 'Offres : Étranger et Freelance n\'apparaissent que si le serveur les fournit', f: async ({ nav, st, profil, verif }) => {
+  const A = await ouvrir(nav, st, profil, maquette(false, [{ id: 'OFF-901', titre: 'Architecte à Lisbonne', entreprise: 'Studio', lieu: 'Lisbonne', contrat: '', score: 6, raison: '', url: 'https://exemple.test/lis', provenance: 'monde' },
+    { id: 'OFF-902', titre: 'Mission freelance', entreprise: 'Client', lieu: '', contrat: '', score: 4, raison: '', url: 'https://exemple.test/free', provenance: 'free' }])), p = A.page; await ouvrirOffres(A);
+  verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-offres .vf-art').length === 6)), '6 offres');
+  const fl = await p.$$eval('#vue-offres .of-filtre', l => l.map(b => b.textContent));
+  verif(fl.join('|') === 'Toutes (6)|Fonction publique (2)|Privé France (2)|Étranger (1)|Freelance (1)', 'filtres Étranger et Freelance présents', fl);
+  await p.evaluate(() => document.querySelectorAll('#vue-offres .of-filtre')[3].click());
+  verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-offres .vf-art').length === 1 && /Étranger/.test(document.querySelector('#vue-offres .vf-art strong').textContent))), 'filtre Étranger : 1 offre étiquetée');
+  await p.evaluate(() => document.querySelector('#vue-offres .tb-ecarter').click()); await pause(400);
+  verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-offres .of-filtre').length === 4)), 'écartée : le filtre Étranger disparaît avec sa dernière offre');
   await A.ctx.close();
 } },
 { nom: 'Offres : écarter refusé par le serveur = l\'offre reste, message clair', f: async ({ nav, st, profil, verif }) => {
