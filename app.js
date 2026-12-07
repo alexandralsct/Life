@@ -34,7 +34,8 @@ const FILS = [['general', 'Général'], ['travail', 'Travail'], ['metier', 'Mét
 // Elles ne sont pas dans FILS : pas de balayage entre fils, pas de compte de non-lus, pas de fil enregistré.
 const TUILES_VUES = [['cours', 'Cours', 'Cours'], ['veille', 'Veille finance', 'Veille'], ['offres', 'Offres (toutes provenances)', 'Offres'], ['valider', 'À valider (propositions de la carte de vie, viager, side business)', 'À valider']];
 // Deux tuiles qui affichent un onglet du tableur dans LIFE (V.0.0.7.6) : [vue, id de la tuile, nom complet, nom de la tuile, onglet demandé au serveur].
-const TUILES_TABLEUR = [['invest', 'tuile-invest', 'Investissement', 'Investissement', 'classement'], ['suivi', 'tuile-suivi', 'Suivi des cours', 'Suivi cours', 'suivi']];
+const TUILES_TABLEUR = [['invest', 'tuile-invest', 'Investissement', 'Investissement', 'classement'], ['suivi', 'tuile-suivi', 'Suivi des cours', 'Suivi cours', 'suivi'],
+  ['alertes', 'tuile-alertes', 'Alertes (deux grilles)', 'Alertes', 'alertes']];
 // Icônes au trait (couleur du texte), une par fil.
 const ICONES = {
   general: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
@@ -53,12 +54,13 @@ const ICONES = {
   offres: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>',
   invest: '<path d="M12 3v9h9"/><path d="M20.5 15A9 9 0 1 1 9 3.5"/>',
   suivi: '<path d="M4 20h16"/><path d="M7 16V9M7 9v-2M12 15V6M17 17v-6"/><rect x="5.5" y="9" width="3" height="5"/><rect x="10.5" y="7" width="3" height="6"/><rect x="15.5" y="11" width="3" height="4"/>',
+  alertes: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
   valider: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
 };
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
 const $ = id => document.getElementById(id);
 // Brief et Maintenance : des vues à part ; quand l'une est ouverte, aucun fil n'est marqué actif.
-const VUES = ['brief', 'maintenance', 'cours', 'veille', 'offres', 'invest', 'suivi', 'valider'];
+const VUES = ['brief', 'maintenance', 'cours', 'veille', 'offres', 'invest', 'suivi', 'alertes', 'valider'];
 const enVueAPart = () => VUES.some(v => document.body.classList.contains(v));
 function majVues() {
   $('brief').setAttribute('aria-pressed', String(document.body.classList.contains('brief')));
@@ -75,7 +77,7 @@ function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conv
   if (nom === 'cours') coursOuvrir();
   if (nom === 'veille') veilleOuvrir();
   if (nom === 'offres') offpOuvrir();
-  if (nom === 'invest' || nom === 'suivi') tbOuvrir(nom);
+  if (nom === 'invest' || nom === 'suivi' || nom === 'alertes') tbOuvrir(nom);
   if (nom === 'valider') avOuvrir();
   if (nom) { const r = $('vue-' + nom).querySelector('.retour'); if (r) r.focus({ preventScroll: true }); }
   else if (focusDedans) { const bt = $(avant) || $('tuile-' + avant); if (bt) bt.focus({ preventScroll: true }); }   // le focus revient au bouton qui avait ouvert la vue
@@ -822,6 +824,7 @@ function afficherFils(vueAPart) {
       nav.appendChild(b);
     });
   }
+  tbPastille();
   const c = comptesNonLus();
   FILS.forEach(([id, nom]) => {
     const b = boutonsFils[id], actif = id === fil && !vueAPart, n = actif ? 0 : (c[id] || 0), sig = n + '|' + actif;
@@ -918,8 +921,15 @@ async function tbCharger(k) {
   const e = tb[k]; if (e.charge) return; e.charge = true; tbRendre(k);
   try {
     const j = await appel({ action: 'tableur', op: 'lire', onglet: tbDef(k)[4] }, { contrat: false });
-    if (!Array.isArray(j.cartes)) throw Object.assign(new Error('action inconnue'), { reponse: j });
     const t = x => String(x === undefined || x === null ? '' : x);
+    if (k === 'alertes') {   // V.0.0.8.0 : zone Alertes (onglet « 🚦 Alertes deux grilles »), les FORTES d'abord
+      if (!Array.isArray(j.alertes)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+      e.donnees = { jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: '', cartes: [],
+        alertes: j.alertes.slice(0, 100).map(a => { const o = { niveau: a && a.niveau === 'forte' ? 'forte' : 'surveiller' }; ['valeur', 'code', 'poche', 'cours', 'signal', 'score', 'prospectif', 'pourquoi', 'maj'].forEach(f => { o[f] = t(a && a[f]).slice(0, 400); }); return o; })
+          .sort((a, b) => (a.niveau === 'forte' ? 0 : 1) - (b.niveau === 'forte' ? 0 : 1)) };
+      store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = ''; e.msg = ''; e.charge = false; e.quand = Date.now(); tbRendre(k); tbPastille(); return;
+    }
+    if (!Array.isArray(j.cartes)) throw Object.assign(new Error('action inconnue'), { reponse: j });
     e.donnees = { jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: t(j.explication).slice(0, 500),
       cartes: j.cartes.slice(0, 200).map(c => { const o = {}; ['valeur', 'code', 'cours', 'var_jour', 'ecart_haut', 'ecart_moyenne', 'signal', 'score', 'fraicheur', 'pourquoi'].forEach(f => { o[f] = t(c && c[f]).slice(0, 400); });
         o.autres = (Array.isArray(c && c.autres) ? c.autres : []).slice(0, 6).map(a => ({ k: t(a && a.k).slice(0, 40), v: t(a && a.v).slice(0, 120) })); return o; }) };
@@ -928,7 +938,7 @@ async function tbCharger(k) {
     const r = x && x.reponse; e.code = r && r.code ? String(r.code) : ''; e.msg = r && r.ok === false && r.erreur ? String(r.erreur).slice(0, 200) : '';
     e.etat = e.code ? 'erreur' : coursEtatErreur(x);
   }
-  e.charge = false; tbRendre(k);
+  e.charge = false; tbRendre(k); if (k === 'alertes') tbPastille();
 }
 // Fiches entreprises (V.0.0.7.7) : onglet « Fiches entreprises » lu par le serveur (même action « tableur », liste blanche, lecture seule),
 // jointure par le code Google Finance (comparaison exacte, sans casse). Textes posés avec textContent seulement.
@@ -1011,6 +1021,7 @@ function tbRendre(k) {
     const note = coursEl('p', 'cr-note', d && e.etat === 'hors' ? 'Hors ligne : la dernière lecture gardée sur cet appareil est affichée.' : tbMessage(k, e)); note.setAttribute('role', 'status'); v.appendChild(note);
   } else if (e.charge && !d) { const n = coursEl('p', 'cr-note', 'Chargement du tableur…'); n.setAttribute('role', 'status'); v.appendChild(n); }
   if (!d) return;
+  if (k === 'alertes') { tbRendreAlertes(v, d, def); return; }
   v.appendChild(coursEl('h2', 'vf-titre', def[2] + ' — ' + d.cartes.length + (d.cartes.length > 1 ? ' valeurs' : ' valeur')));
   if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Tableur « ' + d.titre + ' », lu le ' + coursDate(d.jour)));
   if (d.explication) v.appendChild(coursEl('p', 'vf-sources', d.explication));
@@ -1020,7 +1031,43 @@ function tbRendre(k) {
   v.appendChild(ul);
   v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé.'));
 }
+// Zone Alertes (V.0.0.8.0) : une carte par valeur en alerte, les FORTES d'abord, étiquette de niveau en toutes lettres (la couleur n'est qu'un renfort).
+const tbNbFortes = () => { const d = tb.alertes && tb.alertes.donnees; return d && Array.isArray(d.alertes) ? d.alertes.filter(a => a.niveau === 'forte').length : 0; };
+function tbPastille() {   // pastille sur la tuile Alertes : nombre de FORTES (cachée à 0, ou quand la vue est ouverte)
+  const b = $('tuile-alertes'); if (!b) return;
+  const n = tbNbFortes(); let x = b.querySelector('.badge');
+  if (n && !x) { x = document.createElement('span'); x.className = 'badge'; x.setAttribute('aria-hidden', 'true'); b.appendChild(x); }
+  if (x) { if (n) x.textContent = n > 99 ? '99+' : n; else x.remove(); }
+  b.setAttribute('aria-label', 'Alertes (deux grilles)' + (n ? ', ' + n + ' forte' + (n > 1 ? 's' : '') : ''));
+}
+function tbCarteAlerte(a, k) {
+  const forte = a.niveau === 'forte', li = coursEl('li', 'vf-art tb-carte tb-alerte ' + (forte ? 'tb-forte' : 'tb-surveiller')), t = coursEl('strong', '', a.valeur);
+  if (a.code) { li.classList.add('tb-cliquable'); li.onclick = ev => { if (!ev.target.closest('button')) tbOuvrirFiche(k, a.code); }; t.appendChild(coursEl('span', 'tb-code', a.code)); }
+  li.appendChild(t);
+  const badges = coursEl('div', 'tb-badges'); badges.appendChild(coursEl('span', 'vf-amf tb-niveau', forte ? '🔴 FORTE' : '🟠 À SURVEILLER'));
+  [a.poche, a.signal && 'Signal : ' + a.signal, a.score && 'Intérêt ' + a.score, a.prospectif && 'Prospectif ' + a.prospectif].forEach(x => { if (x) badges.appendChild(coursEl('span', 'vf-amf', x)); });
+  li.appendChild(badges);
+  if (a.cours) { const dl = coursEl('dl', 'tb-chiffres'), d = coursEl('div', 'tb-ch'); d.appendChild(coursEl('dt', '', 'Cours')); d.appendChild(coursEl('dd', '', a.cours)); dl.appendChild(d); li.appendChild(dl); }
+  if (a.pourquoi) li.appendChild(coursEl('p', '', a.pourquoi));
+  if (a.maj) li.appendChild(coursEl('small', '', 'Cours mis à jour : ' + a.maj));
+  if (a.code) { const b = coursEl('button', 'tb-ecarter tb-fiche-bouton', 'Voir la fiche'); b.type = 'button'; b.dataset.code = a.code; b.setAttribute('aria-label', 'Voir la fiche de ' + a.valeur); b.onclick = () => tbOuvrirFiche(k, a.code); li.appendChild(b); }
+  return li;
+}
+function tbRendreAlertes(v, d, def) {
+  const n = d.alertes.length, f = tbNbFortes();
+  v.appendChild(coursEl('h2', 'vf-titre', def[2] + ' — ' + (n ? f + ' forte' + (f > 1 ? 's' : '') + ', ' + (n - f) + ' à surveiller' : 'aucune alerte')));
+  if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Tableur « ' + d.titre + ' », lu le ' + coursDate(d.jour)));
+  const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', def[2]);
+  if (!n) ul.appendChild(coursEl('li', 'cr-vide', 'Aucune alerte pour le moment.'));
+  d.alertes.forEach(a => ul.appendChild(tbCarteAlerte(a, 'alertes')));
+  v.appendChild(ul);
+  v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé. Une alerte FORTE qui apparaît te prévient aussi par notification (si elles sont activées).'));
+}
 tbCreerVues();
+// La pastille « FORTES » doit être à jour sans ouvrir la vue : une lecture au lancement et au retour sur l'app (au plus une toutes les 10 min), lecture seule.
+const tbRafraichirAlertes = () => { const e = tb.alertes; if (e && !e.charge && document.visibilityState === 'visible' && (!e.quand || Date.now() - e.quand > 600000)) { e.quand = Date.now(); tbCharger('alertes'); } };
+setTimeout(tbRafraichirAlertes, 2500);
+document.addEventListener('visibilitychange', tbRafraichirAlertes);
 // ---------- À valider (V.0.0.7.6 ; réunit en V.0.0.7.9 carte de vie, viager et side business, MÊME système de validation) ----------
 // Trois provenances, mêmes cartes, mêmes boutons Accepter / Plus tard / Non, une étiquette et des filtres comme dans Offres :
 //  - « Carte de vie » : les propositions de la carte (document meta/propositions de carte.json ; action serveur a_valider, LIFE ne parle jamais à GitHub) ;
@@ -2007,7 +2054,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.7.9';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.8.0';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

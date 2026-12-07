@@ -1,0 +1,57 @@
+// V.0.0.8.0 : zone « Alertes » (onglet « 🚦 Alertes deux grilles » lu par le serveur, action tableur / onglet alertes) : les FORTES d'abord,
+// pastille avec le nombre de FORTES sur la tuile, étiquette de niveau en toutes lettres, textContent seulement. Téléphone ET ordinateur.
+import { fauxServeur, ouvrir, pause, attendre, ls } from './outils.mjs';
+
+const ALERTES = [
+  { niveau: 'surveiller', valeur: 'Beta', code: 'BET', poche: 'Tech', cours: '5 €', signal: 'À SURVEILLER', score: '40', prospectif: '55', pourquoi: 'Correct', maj: '07/12' },
+  { niveau: 'forte', valeur: 'Alpha', code: 'ALP', poche: 'Santé', cours: '12,30 €', signal: 'INTÉRESSANT', score: '80', prospectif: '72', pourquoi: 'Relais <b>x</b>', maj: '07/12' },
+  { niveau: 'forte', valeur: 'Gamma', code: 'GAM', poche: '', cours: '', signal: 'INTÉRESSANT', score: '', prospectif: '65', pourquoi: '', maj: '' }
+];
+function maquette(alertes, erreur) {
+  const S = fauxServeur(); S.tb = [];
+  S.repondre = c => {
+    if (c.action !== 'tableur') return null;
+    S.tb.push(c);
+    if (erreur) return { ok: false, code: erreur, erreur: 'refus' };
+    return { ok: true, onglet: 'alertes', titre: 'Alertes deux grilles', alertes, fortes: alertes.filter(a => a.niveau === 'forte').length, total: alertes.length, jour: '2026-12-07' };
+  };
+  return S;
+}
+const texte = (p, s) => p.$$eval(s, l => l.map(e => e.textContent));
+
+export const tests = [
+  { nom: 'Zone Alertes : FORTES d\'abord, pastille du nombre de FORTES, étiquettes, textContent', f: async ({ nav, st, profil, tel, verif }) => {
+    const S = maquette(ALERTES), A = await ouvrir(nav, st, profil, S); const p = A.page;
+    verif(await attendre(() => p.$('#fils #tuile-alertes')), 'tuile Alertes dans la grille');
+    verif(await attendre(() => p.$('#tuile-alertes .badge')), 'pastille chargée sans ouvrir la vue (lecture au lancement)');
+    verif(await p.$eval('#tuile-alertes .badge', b => b.textContent === '2' && b.getAttribute('aria-hidden') === 'true') && await p.$eval('#tuile-alertes', b => /2 fortes/.test(b.getAttribute('aria-label'))), 'pastille = 2 FORTES, aria-label complet');
+    const h = await p.$eval('#tuile-alertes', b => Math.round(b.getBoundingClientRect().height));
+    verif(h >= (tel ? 44 : 36), tel ? 'cible d\'au moins 44 px' : 'cible d\'au moins 36 px', h);
+    await p.evaluate(() => document.getElementById('tuile-alertes').click());
+    verif(await attendre(() => p.$('#vue-alertes .tb-alerte')), 'cartes affichées');
+    verif(S.tb.every(c => c.onglet === 'alertes' && c.op === 'lire'), 'demande « alertes » au serveur', S.tb);
+    const noms = await texte(p, '#vue-alertes .tb-alerte > strong');
+    verif(noms.join('|') === 'AlphaALP|GammaGAM|BetaBET', 'FORTES d\'abord', noms);
+    const niv = await texte(p, '#vue-alertes .tb-niveau');
+    verif(niv.join('|') === '🔴 FORTE|🔴 FORTE|🟠 À SURVEILLER', 'étiquette de niveau en toutes lettres', niv);
+    verif(await p.$eval('#vue-alertes .tb-alerte:first-child p', e => e.textContent) === 'Relais <b>x</b>' && !(await p.$('#vue-alertes .tb-alerte b')), 'texte posé en textContent');
+    verif((await texte(p, '#vue-alertes .vf-titre'))[0].includes('2 fortes, 1 à surveiller'), 'titre avec les comptes');
+    verif(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne déborde');
+    verif(JSON.stringify(await ls(p, 'tableur_alertes')).includes('Alpha'), 'dernière lecture gardée sur l\'appareil');
+    await p.evaluate(() => { const r = document.querySelector('#vue-alertes .retour'); r.focus(); r.click(); }); await pause(200);
+    verif(await p.evaluate(() => document.activeElement.id) === 'tuile-alertes', 'le focus revient à la tuile');
+    await A.ctx.close();
+  } },
+  { nom: 'Zone Alertes : aucune alerte (pas de pastille) et erreur du serveur', f: async ({ nav, st, profil, verif }) => {
+    let S = maquette([]), A = await ouvrir(nav, st, profil, S); let p = A.page;
+    await p.evaluate(() => document.getElementById('tuile-alertes').click());
+    verif(await attendre(() => p.$('#vue-alertes .cr-vide')), 'message « Aucune alerte »');
+    verif((await texte(p, '#vue-alertes .cr-vide'))[0] === 'Aucune alerte pour le moment.' && !(await p.$('#tuile-alertes .badge')), 'texte et aucune pastille');
+    await A.ctx.close();
+    S = maquette([], 'non_partage'); A = await ouvrir(nav, st, profil, S); p = A.page;
+    await p.evaluate(() => document.getElementById('tuile-alertes').click());
+    verif(await attendre(() => p.$('#vue-alertes .cr-note')), 'erreur annoncée');
+    verif((await texte(p, '#vue-alertes .cr-note'))[0].includes('pas encore partagé') && !(await p.$('#tuile-alertes .badge')), 'message clair, aucune pastille');
+    await A.ctx.close();
+  } }
+];
