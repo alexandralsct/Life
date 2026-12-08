@@ -43,7 +43,8 @@ jobs:
       - name: Historique complet
         env:
           MOTS: ${{ secrets.MOTS_INTERDITS }}
-          # premier commit du dépôt (version 155), déjà connu : il contient d'anciens mots retirés depuis ;
-          # l'historique public ne se réécrit qu'avec l'accord de la propriétaire.
-          HISTO_CONNUS: "3347256 b13ac13"
+          # commits anciens déjà connus, antérieurs aux contrôles actuels (mots retirés depuis, auteur des commits) ;
+          # 21cacc3, 19d9770, 8738cc7, e1dce8a ajoutés le 08/12/2026 par décision de la propriétaire (pas de réécriture).
+          # L'historique public ne se réécrit qu'avec l'accord de la propriétaire.
+          HISTO_CONNUS: "3347256 b13ac13 21cacc3 19d9770 8738cc7 e1dce8a"
         run: bash tests/garde-fou.sh --historique
