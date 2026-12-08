@@ -32,7 +32,7 @@ const FILS = [['general', 'Général'], ['travail', 'Travail'], ['metier', 'Mét
   ['quotidien', 'Quotidien'], ['voyage', 'Voyage'], ['experts', 'Experts'], ['comite', 'Comité'], ['brainstorm', 'Brainstorming'], ['coach', 'Coach']];
 // Cinq tuiles qui ouvrent une vue à part (pas une conversation), à la suite de Coach : [id, nom complet (étiquette), nom de la tuile].
 // Elles ne sont pas dans FILS : pas de balayage entre fils, pas de compte de non-lus, pas de fil enregistré.
-const TUILES_VUES = [['cours', 'Cours', 'Cours'], ['veille', 'Veille finance', 'Veille'], ['offres', 'Offres (toutes provenances)', 'Offres'], ['valider', 'À valider (propositions de la carte de vie, viager, side business)', 'À valider']];
+const TUILES_VUES = [['cours', 'Cours', 'Cours'], ['veille', 'Veille finance', 'Veille'], ['offres', 'Offres (toutes provenances)', 'Offres'], ['pistes', 'Offre autre ou piste', 'Autre ou piste'], ['valider', 'À valider (propositions de la carte de vie, viager, side business)', 'À valider']];
 // Deux tuiles qui affichent un onglet du tableur dans LIFE (V.0.0.7.6) : [vue, id de la tuile, nom complet, nom de la tuile, onglet demandé au serveur].
 const TUILES_TABLEUR = [['invest', 'tuile-invest', 'Investissement', 'Investissement', 'classement'], ['suivi', 'tuile-suivi', 'Suivi des cours', 'Suivi cours', 'suivi'],
   ['alertes', 'tuile-alertes', 'Alertes (deux grilles)', 'Alertes', 'alertes']];
@@ -51,6 +51,7 @@ const ICONES = {
   coach: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   cours: '<path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5C4.7 19 4 18.3 4 17.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v15h5.5c.8 0 1.5-.7 1.5-1.5z"/>',
   veille: '<path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/>',
+  pistes: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2M8.5 11h5M11 8.5v5"/>',
   offres: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>',
   invest: '<path d="M12 3v9h9"/><path d="M20.5 15A9 9 0 1 1 9 3.5"/>',
   suivi: '<path d="M4 20h16"/><path d="M7 16V9M7 9v-2M12 15V6M17 17v-6"/><rect x="5.5" y="9" width="3" height="5"/><rect x="10.5" y="7" width="3" height="6"/><rect x="15.5" y="11" width="3" height="4"/>',
@@ -60,7 +61,7 @@ const ICONES = {
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
 const $ = id => document.getElementById(id);
 // Brief et Maintenance : des vues à part ; quand l'une est ouverte, aucun fil n'est marqué actif.
-const VUES = ['brief', 'maintenance', 'cours', 'veille', 'offres', 'invest', 'suivi', 'alertes', 'valider'];
+const VUES = ['brief', 'maintenance', 'cours', 'veille', 'offres', 'pistes', 'invest', 'suivi', 'alertes', 'valider'];
 const enVueAPart = () => VUES.some(v => document.body.classList.contains(v));
 function majVues() {
   $('brief').setAttribute('aria-pressed', String(document.body.classList.contains('brief')));
@@ -77,6 +78,7 @@ function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conv
   if (nom === 'cours') coursOuvrir();
   if (nom === 'veille') veilleOuvrir();
   if (nom === 'offres') offpOuvrir();
+  if (nom === 'pistes') pisOuvrir();
   if (nom === 'invest' || nom === 'suivi' || nom === 'alertes') tbOuvrir(nom);
   if (nom === 'valider') avOuvrir();
   if (nom) { const r = $('vue-' + nom).querySelector('.retour'); if (r) r.focus({ preventScroll: true }); }
@@ -914,7 +916,7 @@ TUILES_TABLEUR.forEach(([k]) => { tb[k] = { donnees: store.lire('tableur_' + k, 
 const tbDef = k => TUILES_TABLEUR.find(t => t[0] === k);
 function tbCreerVues() {   // sections créées ici : index.html est au plafond
   const apres = $('vue-offres'); if (!apres) return;
-  [...TUILES_TABLEUR.map(([k, id, nom]) => [k, nom]), ['valider', 'À valider']].forEach(([k, nom]) => { if ($('vue-' + k)) return;
+  [...TUILES_TABLEUR.map(([k, id, nom]) => [k, nom]), ['valider', 'À valider'], ['pistes', 'Offre autre ou piste']].forEach(([k, nom]) => { if ($('vue-' + k)) return;
     const s = document.createElement('section'); s.id = 'vue-' + k; s.setAttribute('aria-label', nom); apres.parentNode.insertBefore(s, apres.nextSibling); });
 }
 async function tbCharger(k) {
@@ -1511,6 +1513,102 @@ function offsRendre() {
   corps.appendChild(ul); v.appendChild(corps);
   v.appendChild(coursEl('p', 'vf-info', 'Candidater prépare seulement un brouillon (CV et portfolio) : rien n\'est envoyé. Écarter retire l\'offre pour de bon. Le lien « fonction publique » mène au site de recherche (à vérifier).'));
 }
+// ---------- Offre autre ou piste (V.0.0.8.2) : offres à distance trouvées par veille internet, rangées par piste ----------
+// Distincte de « Offres » : ici, une offre est rattachée à UNE piste de la liste du serveur (famille > piste), seulement si elle est à distance ;
+// une offre déjà dans « Offres » n'y est jamais en double. Trois onglets : Offres, Pistes (toutes, même sans offre), Sources (état de chacune,
+// légende des états). Aucun nom de piste ni de métier dans l'app : tout vient du serveur (action « pistes », lecture de l'onglet offres_pistes).
+// Seul geste : ouvrir (lien https) ou écarter (le serveur écrit une ligne ; l'offre ne revient plus). Rien n'est envoyé, aucune candidature.
+// Textes posés avec textContent. Hors ligne : la dernière lecture est gardée sur l'appareil.
+const PIS_ETATS = { lue: 'Lue', refusee: 'Refusée', bloquee: 'Bloquée', erreur: 'Erreur', non_lue: 'Non lue', a_tester: 'À tester' };
+const PIS_LEGENDE = { lue: 'la page ou l\'API a répondu et a été lue.', refusee: 'le site interdit la lecture automatique (robots.txt) : je ne la lis pas.',
+  bloquee: 'le site a répondu non (401, 403 ou 429) : je ne contourne pas le blocage.', erreur: 'adresse injoignable ou page illisible.',
+  non_lue: 'réseau social, jamais lu par le script : seules tes alertes e-mail comptent.', a_tester: 'pas encore lue.' };
+const pis = { donnees: store.lire('pistes1', null), etat: 'vide', charge: false, onglet: 'offres', famille: 'toutes', occupe: {}, msg: {} };
+async function pisCharger() {
+  if (pis.charge) return; pis.charge = true; pisRendre();
+  try {
+    const j = await appel({ action: 'pistes', op: 'liste' }, { contrat: false });
+    if (!j.ok && !Array.isArray(j.offres)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    if (!Array.isArray(j.offres) || !Array.isArray(j.pistes) || !Array.isArray(j.sources)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    pis.donnees = { offres: j.offres.filter(o => o && o.titre && /^PIS-[a-f0-9]{12}$/.test(offsTxt(o.reference))).slice(0, 300), pistes: j.pistes.slice(0, 300), sources: j.sources.slice(0, 80), jour: offsTxt(j.jour) };
+    store.ecrire('pistes1', pis.donnees, true); pis.etat = 'ok';
+  } catch (e) { pis.etat = coursEtatErreur(e); }
+  pis.charge = false; pisRendre();
+}
+function pisOuvrir() { pisRendre(); pisCharger(); }
+async function pisEcarter(o) {
+  if (pis.occupe[o.reference]) return; pis.occupe[o.reference] = true; pis.msg[o.reference] = null; pisRendre();
+  try {
+    await appel({ action: 'pistes', op: 'ecarter', reference: o.reference }, { contrat: false });
+    pis.donnees.offres = pis.donnees.offres.filter(x => x.reference !== o.reference); store.ecrire('pistes1', pis.donnees, true);
+  } catch (e) { pis.msg[o.reference] = String((e && e.reponse && e.reponse.erreur) || 'Impossible pour l\'instant : réessaie dans une minute.'); }
+  delete pis.occupe[o.reference]; pisRendre();
+}
+function pisCarte(o) {
+  const li = coursEl('li', 'vf-art'), t = coursEl('strong', '', offsTxt(o.titre));
+  if (o.nouvelle) t.appendChild(coursEl('span', 'vf-amf', 'Nouvelle'));
+  li.appendChild(t);
+  li.appendChild(coursEl('small', '', [o.piste, o.organisme, o.lieu, o.source].filter(Boolean).join(' · ')));
+  li.appendChild(coursEl('p', '', 'À distance · potentiel ' + (Number(o.potentiel) || 0) + '/5 · accès ' + (Number(o.acces) || 0) + '/5'));
+  if (pis.msg[o.reference]) { const n = coursEl('p', 'cr-note', pis.msg[o.reference]); n.setAttribute('role', 'status'); li.appendChild(n); }
+  const occ = !!pis.occupe[o.reference], act = coursEl('div', 'cd-actions'), lien = offsLien(o.lien);
+  if (lien) { const a = coursEl('a', 'of-ouvrir', 'Ouvrir'); a.href = lien; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ouvrir l\'offre : ' + offsTxt(o.titre)); act.appendChild(a); }
+  act.appendChild(offsBouton('tb-ecarter', occ ? 'Un instant…' : 'Écarter', 'Écarter l\'offre « ' + offsTxt(o.titre) + ' »', occ, () => pisEcarter(o)));
+  li.appendChild(act);
+  return li;
+}
+function pisParFamille(liste, fabrique) {   // titres de famille puis éléments, dans l'ordre reçu du serveur
+  const ul = coursEl('ul', 'vf-liste of-liste'); let f = null;
+  liste.forEach(x => { if (x.famille !== f) { f = x.famille; ul.appendChild(coursEl('li', 'pis-famille', f || 'Autres')); } ul.appendChild(fabrique(x)); });
+  return ul;
+}
+function pisRendre() {
+  const v = $('vue-pistes'); if (!v || !document.body.classList.contains('pistes')) return;
+  v.textContent = '';
+  const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
+  const maj = coursEl('button', 'cr-maj', pis.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = pis.charge; maj.onclick = pisCharger; tete.appendChild(maj);
+  v.appendChild(tete);
+  const d = pis.donnees;
+  if (pis.etat !== 'ok' && pis.etat !== 'vide') { const n = coursEl('p', 'cr-note', 'Offre autre ou piste : ' + (d ? 'hors ligne, dernière liste gardée sur cet appareil.' : (MSG_OFFS[pis.etat] || MSG_OFFS.erreur) + '.')); n.setAttribute('role', 'status'); v.appendChild(n); }
+  if (!d) { v.appendChild(coursEl('p', 'cr-vide', pis.charge ? '' : 'Rien à afficher pour le moment.')); return; }
+  const lues = d.sources.filter(s => s.etat === 'lue').length, avec = d.pistes.filter(p => p.nb > 0).length;
+  v.appendChild(coursEl('h2', 'vf-titre', 'Offre autre ou piste — ' + d.offres.length + ' ' + (d.offres.length > 1 ? 'offres' : 'offre') + ' à distance'));
+  const onglets = coursEl('div', 'of-filtres pis-onglets'); onglets.setAttribute('role', 'group'); onglets.setAttribute('aria-label', 'Affichage');
+  [['offres', 'Offres (' + d.offres.length + ')'], ['pistes', 'Pistes (' + avec + '/' + d.pistes.length + ')'], ['sources', 'Sources (' + lues + '/' + d.sources.length + ' lues)']].forEach(([k, nom]) => {
+    const b = coursEl('button', 'of-filtre', nom); b.type = 'button'; b.setAttribute('aria-pressed', String(pis.onglet === k)); b.onclick = () => { pis.onglet = k; pisRendre(); }; onglets.appendChild(b); });
+  v.appendChild(onglets);
+  const corps = coursEl('div', 'of-corps');
+  if (pis.onglet === 'offres') {
+    const fams = [...new Set(d.offres.map(o => o.famille || 'Autres'))];
+    if (pis.famille !== 'toutes' && !fams.includes(pis.famille)) pis.famille = 'toutes';
+    const fl = coursEl('div', 'of-filtres'); fl.setAttribute('role', 'group'); fl.setAttribute('aria-label', 'Filtrer par famille');
+    [['toutes', 'Toutes (' + d.offres.length + ')']].concat(fams.map(f => [f, f + ' (' + d.offres.filter(o => (o.famille || 'Autres') === f).length + ')'])).forEach(([k, nom]) => {
+      const b = coursEl('button', 'of-filtre', nom); b.type = 'button'; b.setAttribute('aria-pressed', String(pis.famille === k)); b.onclick = () => { pis.famille = k; pisRendre(); }; fl.appendChild(b); });
+    corps.appendChild(fl);
+    const vues = d.offres.filter(o => pis.famille === 'toutes' || (o.famille || 'Autres') === pis.famille);
+    const ul = vues.length ? pisParFamille(vues, pisCarte) : coursEl('ul', 'vf-liste of-liste');
+    ul.setAttribute('aria-label', 'Offres à distance'); if (!vues.length) ul.appendChild(coursEl('li', 'cr-vide', pis.charge ? '' : 'Aucune offre à distance pour le moment.'));
+    corps.appendChild(ul);
+  } else if (pis.onglet === 'pistes') {
+    const ul = pisParFamille(d.pistes, p => { const li = coursEl('li', 'vf-art'), t = coursEl('strong', '', offsTxt(p.piste));
+      t.appendChild(coursEl('span', 'vf-amf', p.nb > 0 ? p.nb + (p.nb > 1 ? ' offres' : ' offre') : 'aucune offre')); li.appendChild(t);
+      li.appendChild(coursEl('small', '', 'potentiel ' + (Number(p.potentiel) || 0) + '/5 · accès ' + (Number(p.acces) || 0) + '/5' + (p.repere ? ' · ' + p.repere : ''))); return li; });
+    ul.setAttribute('aria-label', 'Pistes'); corps.appendChild(ul);
+  } else {
+    const col = coursEl('div', 'pis-colonne'), lg = coursEl('ul', 'pis-legende'); lg.setAttribute('aria-label', 'Légende des états');
+    Object.keys(PIS_ETATS).forEach(k => { const li = coursEl('li', '', ''); li.appendChild(coursEl('span', 'vf-amf pis-etat-' + k, PIS_ETATS[k])); li.appendChild(document.createTextNode(' ' + PIS_LEGENDE[k])); lg.appendChild(li); });
+    col.appendChild(lg);
+    const ul = coursEl('ul', 'vf-liste of-liste'); ul.setAttribute('aria-label', 'Sources');
+    d.sources.forEach(s => { const li = coursEl('li', 'vf-art'), t = coursEl('strong', '', offsTxt(s.nom));
+      t.appendChild(coursEl('span', 'vf-amf pis-etat-' + (PIS_ETATS[s.etat] ? s.etat : 'erreur'), PIS_ETATS[s.etat] || 'Erreur')); li.appendChild(t);
+      li.appendChild(coursEl('small', '', [s.etat === 'lue' ? s.nb + (s.nb > 1 ? ' offres retenues' : ' offre retenue') : '', s.verif ? 'vérifiée le ' + coursDate(s.verif) : '', s.note].filter(Boolean).join(' · ')));
+      const l = offsLien(s.lien); if (l) { const act = coursEl('div', 'cd-actions'), a = coursEl('a', 'of-ouvrir', 'Ouvrir le site'); a.href = l; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ouvrir le site : ' + offsTxt(s.nom)); act.appendChild(a); li.appendChild(act); }
+      ul.appendChild(li); });
+    col.appendChild(ul); corps.appendChild(col);
+  }
+  v.appendChild(corps);
+  v.appendChild(coursEl('p', 'vf-info', 'Seules les offres à distance (full remote) sont gardées, où qu\'elles soient. Écarter retire l\'offre pour de bon. Rien n\'est envoyé ni candidaté depuis cet écran.'));
+}
 const PLACEHOLDERS = { metier: 'Une piste, un tarif, une offre : je juge d\'abord € par heure, heures et distance', experts: 'Ta question — ou « notaire : … » pour un expert précis', comite: 'Ta décision à prendre — /direct, /fiche, /vite, /comite', brainstorm: 'Un besoin, une idée : je pars dans tous les sens' };
 function afficher() {
   const vueAPart = enVueAPart();
@@ -2054,7 +2152,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.8.1';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.8.2';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

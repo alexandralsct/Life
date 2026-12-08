@@ -31,7 +31,7 @@ export const tests = [{ nom: 'À valider : propositions de la carte, Accepter / 
   const S = maquette(), A = await ouvrir(nav, st, profil, S), p = A.page;
   verif(await attendre(() => p.$('#fils #valider')), 'tuile « À valider » dans la grille');
   const t = await p.$$eval('#fils button', l => l.map(b => b.id || ''));
-  verif(t.indexOf('valider') === t.indexOf('offres') + 1, 'à la suite des tuiles de vues', t);
+  verif(t.indexOf('valider') === t.indexOf('pistes') + 1 && t.indexOf('pistes') === t.indexOf('offres') + 1, 'à la suite des tuiles de vues', t);
   const h = await p.$eval('#valider', b => Math.round(b.getBoundingClientRect().height)); verif(h >= (tel ? 44 : 36), 'cible assez grande', h);
   await p.evaluate(() => document.getElementById('valider').click());
   verif(await attendreCartes(p), 'propositions affichées');
