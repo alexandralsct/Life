@@ -20,6 +20,15 @@ function maquette(alertes, erreur) {
 const texte = (p, s) => p.$$eval(s, l => l.map(e => e.textContent));
 
 export const tests = [
+  { nom: 'V.0.0.8.1 : la zone Alertes reste cachée dans un fil (elle prenait la moitié de la conversation)', f: async ({ nav, st, profil, verif }) => {
+    const S = maquette(ALERTES), A = await ouvrir(nav, st, profil, S); const p = A.page;
+    await pause(600);
+    const r = await p.evaluate(() => ({ alertes: getComputedStyle(document.getElementById('vue-alertes')).display, main: document.querySelector('main').getBoundingClientRect().height,
+      conv: document.getElementById('conv').getBoundingClientRect().height }));
+    verif(r.alertes === 'none', 'vue Alertes cachée hors de la zone Alertes', r);
+    verif(r.main > r.conv * 0.6, 'la conversation occupe la hauteur disponible', r);
+    await A.ctx.close();
+  } },
   { nom: 'Zone Alertes : FORTES d\'abord, pastille du nombre de FORTES, étiquettes, textContent', f: async ({ nav, st, profil, tel, verif }) => {
     const S = maquette(ALERTES), A = await ouvrir(nav, st, profil, S); const p = A.page;
     verif(await attendre(() => p.$('#fils #tuile-alertes')), 'tuile Alertes dans la grille');
