@@ -1427,6 +1427,15 @@ function vfArticle(ul, a) {
 const OFFRES_PROV = { carte: 'Carte de vie', public: 'Fonction publique', prive: 'Privé France', monde: 'Étranger', free: 'Freelance' };
 // Provenances qui n'apparaissent QUE quand le serveur les fournit (champ « provenance » d'une offre privée) : Étranger (monde entier), Freelance (sans plancher).
 const PROV_OPTIONNELLES = ['monde', 'free'];
+// V.0.0.8.3 : décisions prises sur CET appareil (candidater, écarter, mettre de côté), gardées en mémoire : une liste ancienne (hors ligne, cache)
+// ou un serveur en retard ne remet jamais une offre déjà décidée. Le serveur reste la référence ; ceci n'est qu'un filet.
+const decidees = (() => { const d = store.lire('offres_decidees', {}); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; })();
+const estDecidee = cle => Object.prototype.hasOwnProperty.call(decidees, cle);
+function noterDecision(cle, op) {
+  decidees[cle] = op;
+  const cles = Object.keys(decidees); if (cles.length > 800) cles.slice(0, cles.length - 800).forEach(k => delete decidees[k]);
+  store.ecrire('offres_decidees', decidees, true);
+}
 const offs = { listes: store.lire('offres2', null) || {}, etats: {}, charge: false, filtre: 'toutes', occupe: {}, msg: {} };
 const offsTxt = x => String(x === undefined || x === null ? '' : x);
 const offsLien = x => /^https:\/\/[^\s"'<>]+$/.test(offsTxt(x)) ? offsTxt(x) : '';
@@ -1449,22 +1458,25 @@ const SOURCES_OFFRES = [
 async function offsCharger() {
   if (offs.charge) return; offs.charge = true; offsRendre();
   await Promise.all(SOURCES_OFFRES.map(async s => {
-    try { offs.listes[s.cle] = await s.charger(); offs.etats[s.cle] = 'ok'; }
+    try { offs.listes[s.cle] = (await s.charger()).filter(o => !estDecidee(o.cle)); offs.etats[s.cle] = 'ok'; }
     catch (e) { offs.etats[s.cle] = coursEtatErreur(e); }
   }));
   store.ecrire('offres2', offs.listes, true);
   offs.charge = false; offsRendre();
 }
 function offpOuvrir() { offsRendre(); offsCharger(); }
-const offsTout = () => SOURCES_OFFRES.flatMap(s => offs.listes[s.cle] || []);
-// Même règle partout : décision côté serveur, puis l'offre sort de la liste. « non » = écarter.
+const offsTout = () => SOURCES_OFFRES.flatMap(s => offs.listes[s.cle] || []).filter(o => !estDecidee(o.cle) || (decidees[o.cle] === 'candidater' && offs.msg[o.cle]));   // écartée ou mise de côté : disparaît ; candidatée : reste avec son message jusqu'à la prochaine liste
+// Même règle partout (V.0.0.8.3) : trois gestes — Candidater, Écarter, Mettre de côté — décision côté serveur, puis l'offre sort de la liste
+// et la décision est notée sur l'appareil. Rien n'est envoyé.
+const OFFS_MSG = { ecarter: 'Écartée : elle ne reviendra pas dans la liste.', cote: 'Mise de côté : elle ne reviendra pas dans la liste.' };
 async function offsDecider(o, op) {
   if (offs.occupe[o.cle]) return; offs.occupe[o.cle] = true; offs.msg[o.cle] = null; offsRendre();
   try {
-    const j = o.liste === 'public' ? await appel({ action: 'offres_public', op: op === 'candidater' ? 'candidater' : 'ecarter', reference: o.id }, { contrat: false })
-      : await appel({ action: 'candidater', op: op === 'candidater' ? 'oui' : 'non', id: o.id }, { contrat: false });
-    if (op === 'ecarter') { offs.listes[o.liste] = (offs.listes[o.liste] || []).filter(x => x.cle !== o.cle); store.ecrire('offres2', offs.listes, true); }
-    offs.msg[o.cle] = { ok: true, t: op === 'ecarter' ? 'Écartée : elle ne reviendra pas dans la liste.' : String(j.message || 'Candidature demandée : un brouillon (CV et portfolio) sera préparé au prochain passage, rien n\'est envoyé.') };
+    const j = o.liste === 'public' ? await appel({ action: 'offres_public', op: op, reference: o.id }, { contrat: false })
+      : await appel({ action: 'candidater', op: op === 'candidater' ? 'oui' : op === 'cote' ? 'cote' : 'non', id: o.id }, { contrat: false });
+    noterDecision(o.cle, op);
+    store.ecrire('offres2', Object.fromEntries(Object.entries(offs.listes).map(([k, l]) => [k, (l || []).filter(x => x.cle !== o.cle)])), true);   // la liste gardée hors ligne ne la contient plus
+    offs.msg[o.cle] = { ok: true, t: op === 'candidater' ? String(j.message || 'Candidature demandée : un brouillon (CV et portfolio) sera préparé au prochain passage, rien n\'est envoyé.') : OFFS_MSG[op] };
   } catch (e) { offs.msg[o.cle] = { ok: false, t: String((e && e.reponse && e.reponse.erreur) || 'Impossible pour l\'instant : réessaie dans une minute.') }; }
   delete offs.occupe[o.cle]; offsRendre();
 }
@@ -1485,6 +1497,7 @@ function offsCarte(o) {
     if (o.lien) { const a = coursEl('a', 'of-ouvrir', 'Ouvrir'); a.href = o.lien; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ouvrir l\'offre : ' + nom); act.appendChild(a); }
     act.appendChild(offsBouton('cd-oui', occ ? 'Un instant…' : 'Candidater', 'Candidater (préparer seulement) : ' + nom, occ || !o.lien, () => offsDecider(o, 'candidater')));
     act.appendChild(offsBouton('tb-ecarter', 'Écarter', 'Écarter l\'offre « ' + nom + ' »', occ, () => offsDecider(o, 'ecarter')));
+    act.appendChild(offsBouton('tb-ecarter of-cote', 'Mettre de côté', 'Mettre de côté l\'offre « ' + nom + ' »', occ, () => offsDecider(o, 'cote')));
     li.appendChild(act);
   }
   return li;
@@ -1511,7 +1524,7 @@ function offsRendre() {
   if (!vues.length) ul.appendChild(coursEl('li', 'cr-vide', offs.charge ? '' : 'Aucune offre pour le moment.'));
   vues.forEach(o => ul.appendChild(offsCarte(o)));
   corps.appendChild(ul); v.appendChild(corps);
-  v.appendChild(coursEl('p', 'vf-info', 'Candidater prépare seulement un brouillon (CV et portfolio) : rien n\'est envoyé. Écarter retire l\'offre pour de bon. Le lien « fonction publique » mène au site de recherche (à vérifier).'));
+  v.appendChild(coursEl('p', 'vf-info', 'Candidater prépare seulement un brouillon (CV et portfolio) : rien n\'est envoyé. Écarter ou Mettre de côté retire l\'offre pour de bon. Le lien « fonction publique » mène au site de recherche (à vérifier).'));
 }
 // ---------- Offre autre ou piste (V.0.0.8.2) : offres à distance trouvées par veille internet, rangées par piste ----------
 // Distincte de « Offres » : ici, une offre est rattachée à UNE piste de la liste du serveur (famille > piste), seulement si elle est à distance ;
@@ -1530,16 +1543,17 @@ async function pisCharger() {
     const j = await appel({ action: 'pistes', op: 'liste' }, { contrat: false });
     if (!j.ok && !Array.isArray(j.offres)) throw Object.assign(new Error('action inconnue'), { reponse: j });
     if (!Array.isArray(j.offres) || !Array.isArray(j.pistes) || !Array.isArray(j.sources)) throw Object.assign(new Error('action inconnue'), { reponse: j });
-    pis.donnees = { offres: j.offres.filter(o => o && o.titre && /^PIS-[a-f0-9]{12}$/.test(offsTxt(o.reference))).slice(0, 300), pistes: j.pistes.slice(0, 300), sources: j.sources.slice(0, 80), jour: offsTxt(j.jour) };
+    pis.donnees = { offres: j.offres.filter(o => o && o.titre && /^PIS-[a-f0-9]{12}$/.test(offsTxt(o.reference)) && !estDecidee('pis:' + o.reference)).slice(0, 300), pistes: j.pistes.slice(0, 300), sources: j.sources.slice(0, 80), jour: offsTxt(j.jour) };
     store.ecrire('pistes1', pis.donnees, true); pis.etat = 'ok';
   } catch (e) { pis.etat = coursEtatErreur(e); }
   pis.charge = false; pisRendre();
 }
 function pisOuvrir() { pisRendre(); pisCharger(); }
-async function pisEcarter(o) {
+async function pisAgir(o, op) {   // V.0.0.8.3 : Candidater, Écarter, Mettre de côté (mêmes trois gestes que « Offres »)
   if (pis.occupe[o.reference]) return; pis.occupe[o.reference] = true; pis.msg[o.reference] = null; pisRendre();
   try {
-    await appel({ action: 'pistes', op: 'ecarter', reference: o.reference }, { contrat: false });
+    await appel({ action: 'pistes', op: op, reference: o.reference }, { contrat: false });
+    noterDecision('pis:' + o.reference, op);
     pis.donnees.offres = pis.donnees.offres.filter(x => x.reference !== o.reference); store.ecrire('pistes1', pis.donnees, true);
   } catch (e) { pis.msg[o.reference] = String((e && e.reponse && e.reponse.erreur) || 'Impossible pour l\'instant : réessaie dans une minute.'); }
   delete pis.occupe[o.reference]; pisRendre();
@@ -1553,7 +1567,9 @@ function pisCarte(o) {
   if (pis.msg[o.reference]) { const n = coursEl('p', 'cr-note', pis.msg[o.reference]); n.setAttribute('role', 'status'); li.appendChild(n); }
   const occ = !!pis.occupe[o.reference], act = coursEl('div', 'cd-actions'), lien = offsLien(o.lien);
   if (lien) { const a = coursEl('a', 'of-ouvrir', 'Ouvrir'); a.href = lien; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ouvrir l\'offre : ' + offsTxt(o.titre)); act.appendChild(a); }
-  act.appendChild(offsBouton('tb-ecarter', occ ? 'Un instant…' : 'Écarter', 'Écarter l\'offre « ' + offsTxt(o.titre) + ' »', occ, () => pisEcarter(o)));
+  act.appendChild(offsBouton('cd-oui', occ ? 'Un instant…' : 'Candidater', 'Candidater (noter seulement) : ' + offsTxt(o.titre), occ || !lien, () => pisAgir(o, 'candidater')));
+  act.appendChild(offsBouton('tb-ecarter', 'Écarter', 'Écarter l\'offre « ' + offsTxt(o.titre) + ' »', occ, () => pisAgir(o, 'ecarter')));
+  act.appendChild(offsBouton('tb-ecarter of-cote', 'Mettre de côté', 'Mettre de côté l\'offre « ' + offsTxt(o.titre) + ' »', occ, () => pisAgir(o, 'cote')));
   li.appendChild(act);
   return li;
 }
@@ -1568,7 +1584,7 @@ function pisRendre() {
   const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
   const maj = coursEl('button', 'cr-maj', pis.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = pis.charge; maj.onclick = pisCharger; tete.appendChild(maj);
   v.appendChild(tete);
-  const d = pis.donnees;
+  const d = pis.donnees && Object.assign({}, pis.donnees, { offres: pis.donnees.offres.filter(o => !estDecidee('pis:' + o.reference)) });
   if (pis.etat !== 'ok' && pis.etat !== 'vide') { const n = coursEl('p', 'cr-note', 'Offre autre ou piste : ' + (d ? 'hors ligne, dernière liste gardée sur cet appareil.' : (MSG_OFFS[pis.etat] || MSG_OFFS.erreur) + '.')); n.setAttribute('role', 'status'); v.appendChild(n); }
   if (!d) { v.appendChild(coursEl('p', 'cr-vide', pis.charge ? '' : 'Rien à afficher pour le moment.')); return; }
   const lues = d.sources.filter(s => s.etat === 'lue').length, avec = d.pistes.filter(p => p.nb > 0).length;
@@ -1607,7 +1623,7 @@ function pisRendre() {
     col.appendChild(ul); corps.appendChild(col);
   }
   v.appendChild(corps);
-  v.appendChild(coursEl('p', 'vf-info', 'Seules les offres à distance (full remote) sont gardées, où qu\'elles soient. Écarter retire l\'offre pour de bon. Rien n\'est envoyé ni candidaté depuis cet écran.'));
+  v.appendChild(coursEl('p', 'vf-info', 'Seules les offres à distance (full remote) sont gardées, où qu\'elles soient. Écarter ou Mettre de côté retire l\'offre pour de bon. Candidater note seulement ton choix : rien n\'est envoyé.'));
 }
 const PLACEHOLDERS = { metier: 'Une piste, un tarif, une offre : je juge d\'abord € par heure, heures et distance', experts: 'Ta question — ou « notaire : … » pour un expert précis', comite: 'Ta décision à prendre — /direct, /fiche, /vite, /comite', brainstorm: 'Un besoin, une idée : je pars dans tous les sens' };
 function afficher() {
@@ -1925,29 +1941,64 @@ $('calme').onclick = () => { calme = !calme; store.ecrire('calme', calme); libel
 const pushDispo = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const b64u8 = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...b].map(c => c.charCodeAt(0))); };
 async function abonnement() { try { const r = await navigator.serviceWorker.ready; return await r.pushManager.getSubscription(); } catch (e) { return null; } }
-async function libelleNotifs() { const s = pushDispo() ? await abonnement() : null; $('notifs').textContent = 'Notifications : ' + (s ? 'oui' + (store.lire('discret', false) ? ' (texte discret)' : '') : 'non'); }
+// V.0.0.8.3 : le « oui » est un CHOIX gardé sur l'appareil (notifs_voulues), pas seulement l'état du navigateur. Si l'abonnement a disparu
+// (expiré, renouvelé, nettoyé) alors que tu l'avais voulu, l'app se réabonne d'elle-même au démarrage et au retour sur l'app, puis le renvoie
+// au serveur. Si le téléphone a retiré la permission, elle le dit clairement au lieu d'afficher « oui ». Seul un geste explicite le coupe.
+const notifsVoulues = () => store.lire('notifs_voulues', false) === true;
+let notifsEtat = '';   // '' | 'retablissement' | 'bloque'
+async function libelleNotifs() {
+  const s = pushDispo() ? await abonnement() : null, voulu = notifsVoulues(), refus = pushDispo() && Notification.permission === 'denied';
+  let t;
+  if (voulu && refus) t = 'Notifications : bloquées par le téléphone (à rouvrir dans les réglages du site)';
+  else if (s) t = 'Notifications : oui' + (store.lire('discret', false) ? ' (texte discret)' : '');
+  else if (voulu) t = notifsEtat === 'retablissement' ? 'Notifications : rétablissement…' : 'Notifications : à rétablir (touche ici)';
+  else t = 'Notifications : non';
+  $('notifs').textContent = t;
+}
 async function pousserReglage() { const s = pushDispo() ? await abonnement() : null; if (!s) return;
   try { await appel({ action: 'push_abonne', app: 'life', abonnement: s.toJSON(), discret: store.lire('discret', false), calme }); } catch (e) { /* réessayé au prochain changement */ } }
+async function abonner(discret) {   // permission déjà accordée : crée l'abonnement et le donne au serveur
+  const { j } = await appel({ action: 'push_cle' }, { brut: true }), k = typeof j.cle === 'string' ? j.cle.trim() : '';
+  if (!/^[A-Za-z0-9_-]{40,}$/.test(k)) throw Object.assign(new Error('cle'), { sansCle: true });
+  const r = await navigator.serviceWorker.ready, s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(k) });
+  await appel({ action: 'push_abonne', app: 'life', abonnement: s.toJSON(), discret: !!discret, calme });
+}
+let reabonnementEnCours = false;
+async function reabonner() {   // au démarrage et au retour sur l'app : rétablit l'abonnement perdu, jamais sans que tu l'aies voulu
+  if (!pushDispo() || reabonnementEnCours) return; reabonnementEnCours = true;
+  try {
+    const s = await abonnement();
+    if (s && !notifsVoulues()) store.ecrire('notifs_voulues', true);   // abonnement existant d'avant cette version : le choix est noté
+    if (notifsVoulues()) {
+      if (Notification.permission === 'granted') {
+        if (!s) { notifsEtat = 'retablissement'; libelleNotifs(); try { await abonner(store.lire('discret', false)); } catch (e) { /* réessayé au prochain retour sur l'app */ } notifsEtat = ''; }
+        else await pousserReglage();   // le serveur reçoit toujours l'abonnement actuel (renouvelé sans prévenir)
+      }
+    }
+  } finally { reabonnementEnCours = false; libelleNotifs(); }
+}
 $('notifs').onclick = async () => {
   if (!pushDispo()) { bandeau('Ce navigateur ne sait pas recevoir de notifications.', null, 5000); return; }
   const deja = await abonnement();
-  if (deja) {   // déjà activées : texte discret, puis désactivation
-    if (!store.lire('discret', false)) { store.ecrire('discret', true); await pousserReglage(); bandeau('Notifications en texte discret : « Nouveau message », sans le contenu.', null, 5000); }
-    else { await deja.unsubscribe().catch(() => {}); store.ecrire('discret', false); try { await appel({ action: 'push_desabonne', app: 'life', endpoint: deja.endpoint }); } catch (e) { /* rien */ } bandeau('Notifications désactivées sur cet appareil.', null, 5000); }
+  if (deja) {   // activées : texte complet ⇄ texte discret ; la désactivation demande une confirmation explicite
+    if (!store.lire('discret', false)) { store.ecrire('discret', true); await pousserReglage(); bandeau('Notifications en texte discret : « Nouveau message », sans le contenu. Touche encore pour les désactiver.', null, 6000); }
+    else if (window.confirm('Désactiver les notifications sur cet appareil ?\n\nOK : désactiver. Annuler : texte complet.')) {
+      store.ecrire('notifs_voulues', false); await deja.unsubscribe().catch(() => {}); store.ecrire('discret', false);
+      try { await appel({ action: 'push_desabonne', app: 'life', endpoint: deja.endpoint }); } catch (e) { /* rien */ } bandeau('Notifications désactivées sur cet appareil.', null, 5000); }
+    else { store.ecrire('discret', false); await pousserReglage(); bandeau('Notifications avec le texte complet.', null, 4000); }
     libelleNotifs(); return; }
+  if (Notification.permission === 'denied') { bandeau('Notifications bloquées par le téléphone : rouvre-les dans les réglages du site (cadenas à côté de l\'adresse).', null, 8000); store.ecrire('notifs_voulues', true); libelleNotifs(); return; }
   if (await Notification.requestPermission() !== 'granted') { bandeau('Notifications non autorisées (réglages du téléphone).', null, 6000); return; }
   try {
-    const { j } = await appel({ action: 'push_cle' }, { brut: true }), k = typeof j.cle === 'string' ? j.cle.trim() : '';
-    if (!/^[A-Za-z0-9_-]{40,}$/.test(k)) { bandeau('Bientôt disponible : le serveur n\'a pas encore branché l\'envoi des notifications.', null, 6000); return; }
-    const r = await navigator.serviceWorker.ready, s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(k) });
-    await appel({ action: 'push_abonne', app: 'life', abonnement: s.toJSON(), discret: false, calme });
+    await abonner(false); store.ecrire('notifs_voulues', true);
     bandeau('Notifications activées : tu seras prévenue même app fermée. Touche encore pour le texte discret.', null, 6000);
-  } catch (e) { bandeau('Impossible d\'activer les notifications : ' + String(e && e.message || e).slice(0, 80), null, 6000); }
+  } catch (e) { bandeau(e && e.sansCle ? 'Bientôt disponible : le serveur n\'a pas encore branché l\'envoi des notifications.' : 'Impossible d\'activer les notifications : ' + String(e && e.message || e).slice(0, 80), null, 6000); }
   libelleNotifs(); };
-libelleNotifs();
+libelleNotifs(); reabonner();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reabonner(); });
 // toucher une notification : LIFE s'ouvre sur le bon fil (message du service worker, ou #fil dans l'adresse)
 const filConnu = f => FILS.concat(FILS_CACHES).some(([id]) => id === f);
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.life === 'fil' && filConnu(e.data.fil)) choisirFil(e.data.fil); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.life === 'fil' && filConnu(e.data.fil)) choisirFil(e.data.fil); if (e.data && e.data.life === 'abonnement') reabonner(); });
 { const h = location.hash.slice(1); if (filConnu(h)) setTimeout(() => choisirFil(h), 300); }
 const enCalme = () => { const h = new Date().getHours(); return calme && (h >= 21 || h < 8); };
 // Menu « Plus » : un vrai menu (WAI-ARIA) — flèches haut / bas, Début / Fin, Échap (focus rendu à « Plus »), Tab ferme.
@@ -2152,7 +2203,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.8.2';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.8.3';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

@@ -70,7 +70,8 @@ export const tests = [{ nom: 'Offre autre ou piste : onglets, familles, liens ht
 } },
 { nom: 'Offre autre ou piste : écarter envoie la demande et retire l\'offre ; jamais de candidature', f: async ({ nav, st, profil, verif }) => {
   const S = maquette(false), A = await ouvrir(nav, st, profil, S), p = A.page; await ouvrirPistes(A);
-  verif(await p.evaluate(() => !document.querySelector('#vue-pistes .cd-oui')), 'aucun bouton Candidater');
+  // V.0.0.8.3 : Candidater existe (il note le choix, rien n'est envoyé) ; le test de la demande est dans t28_decisions.
+  verif(await p.evaluate(() => !!document.querySelector('#vue-pistes .cd-oui')), 'Candidater présent (note seulement le choix)');
   await p.evaluate(() => { const l = [...document.querySelectorAll('#vue-pistes .vf-art')].find(x => /Autre famille/.test(x.textContent)); l.querySelector('.tb-ecarter').click(); });
   verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-pistes .vf-art').length === 2)), 'offre écartée : disparaît');
   verif(S.recu.some(c => c.action === 'pistes' && c.op === 'ecarter' && c.reference === R3), 'demande ecarter avec la référence', S.recu);
