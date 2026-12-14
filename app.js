@@ -1932,7 +1932,7 @@ $('q').addEventListener('input', () => {   // résultats dans leur propre zone :
 let calme = store.lire('calme', false);
 const libelleCalme = () => { $('calme').textContent = 'Ne pas déranger 21 h – 8 h : ' + (calme ? 'oui' : 'non'); };
 libelleCalme();
-$('calme').onclick = () => { calme = !calme; store.ecrire('calme', calme); libelleCalme(); pousserReglage(); };
+$('calme').onclick = () => { calme = !calme; store.ecrire('calme', calme); libelleCalme(); pousserReglage(true); };
 
 // Vraies notifications, même app fermée (18/10) : le téléphone s'abonne (Web Push) ; l'abonnement — une adresse d'envoi,
 // rien de personnel — part au serveur (action push_abonne) avec « ne pas déranger » et « texte discret ». La clé publique
@@ -1955,24 +1955,29 @@ async function libelleNotifs() {
   else t = 'Notifications : non';
   $('notifs').textContent = t;
 }
-async function pousserReglage() { const s = pushDispo() ? await abonnement() : null; if (!s) return;
-  try { await appel({ action: 'push_abonne', app: 'life', abonnement: s.toJSON(), discret: store.lire('discret', false), calme }); } catch (e) { /* réessayé au prochain changement */ } }
+// V.0.0.8.4 : chaque appel au serveur compte dans la limite de 240 par heure (« trop de demandes en une heure ») : l'abonnement n'est renvoyé que s'il a
+// changé ou s'il date de plus de 12 h, jamais à chaque retour sur l'app (V.0.0.8.3 le faisait : appels en trop).
+const pushEnvoye = s => { const v = store.lire('push_envoye', null); return !!v && v.endpoint === s.endpoint && v.discret === store.lire('discret', false) && v.calme === !!calme && Date.now() - v.t < 12 * 3600e3; };
+async function pousserReglage(force) { const s = pushDispo() ? await abonnement() : null; if (!s) return;
+  if (!force && pushEnvoye(s)) return;
+  try { await appel({ action: 'push_abonne', app: 'life', abonnement: s.toJSON(), discret: store.lire('discret', false), calme }); store.ecrire('push_envoye', { endpoint: s.endpoint, discret: store.lire('discret', false), calme: !!calme, t: Date.now() }, true); } catch (e) { /* réessayé au prochain changement */ } }
 async function abonner(discret) {   // permission déjà accordée : crée l'abonnement et le donne au serveur
   const { j } = await appel({ action: 'push_cle' }, { brut: true }), k = typeof j.cle === 'string' ? j.cle.trim() : '';
   if (!/^[A-Za-z0-9_-]{40,}$/.test(k)) throw Object.assign(new Error('cle'), { sansCle: true });
   const r = await navigator.serviceWorker.ready, s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(k) });
   await appel({ action: 'push_abonne', app: 'life', abonnement: s.toJSON(), discret: !!discret, calme });
+  store.ecrire('push_envoye', { endpoint: s.endpoint, discret: !!discret, calme: !!calme, t: Date.now() }, true);
 }
-let reabonnementEnCours = false;
-async function reabonner() {   // au démarrage et au retour sur l'app : rétablit l'abonnement perdu, jamais sans que tu l'aies voulu
-  if (!pushDispo() || reabonnementEnCours) return; reabonnementEnCours = true;
+let reabonnementEnCours = false, reabonnementQuand = 0;
+async function reabonner() {   // au démarrage et au retour sur l'app (au plus une vérification par 30 min) : rétablit l'abonnement perdu, jamais sans que tu l'aies voulu
+  if (!pushDispo() || reabonnementEnCours || Date.now() - reabonnementQuand < 30 * 60e3) return; reabonnementEnCours = true; reabonnementQuand = Date.now();
   try {
     const s = await abonnement();
     if (s && !notifsVoulues()) store.ecrire('notifs_voulues', true);   // abonnement existant d'avant cette version : le choix est noté
     if (notifsVoulues()) {
       if (Notification.permission === 'granted') {
         if (!s) { notifsEtat = 'retablissement'; libelleNotifs(); try { await abonner(store.lire('discret', false)); } catch (e) { /* réessayé au prochain retour sur l'app */ } notifsEtat = ''; }
-        else await pousserReglage();   // le serveur reçoit toujours l'abonnement actuel (renouvelé sans prévenir)
+        else await pousserReglage();   // le serveur reçoit l'abonnement actuel s'il a changé (renouvelé sans prévenir) ou toutes les 12 h, pas plus
       }
     }
   } finally { reabonnementEnCours = false; libelleNotifs(); }
@@ -1981,11 +1986,11 @@ $('notifs').onclick = async () => {
   if (!pushDispo()) { bandeau('Ce navigateur ne sait pas recevoir de notifications.', null, 5000); return; }
   const deja = await abonnement();
   if (deja) {   // activées : texte complet ⇄ texte discret ; la désactivation demande une confirmation explicite
-    if (!store.lire('discret', false)) { store.ecrire('discret', true); await pousserReglage(); bandeau('Notifications en texte discret : « Nouveau message », sans le contenu. Touche encore pour les désactiver.', null, 6000); }
+    if (!store.lire('discret', false)) { store.ecrire('discret', true); await pousserReglage(true); bandeau('Notifications en texte discret : « Nouveau message », sans le contenu. Touche encore pour les désactiver.', null, 6000); }
     else if (window.confirm('Désactiver les notifications sur cet appareil ?\n\nOK : désactiver. Annuler : texte complet.')) {
       store.ecrire('notifs_voulues', false); await deja.unsubscribe().catch(() => {}); store.ecrire('discret', false);
       try { await appel({ action: 'push_desabonne', app: 'life', endpoint: deja.endpoint }); } catch (e) { /* rien */ } bandeau('Notifications désactivées sur cet appareil.', null, 5000); }
-    else { store.ecrire('discret', false); await pousserReglage(); bandeau('Notifications avec le texte complet.', null, 4000); }
+    else { store.ecrire('discret', false); await pousserReglage(true); bandeau('Notifications avec le texte complet.', null, 4000); }
     libelleNotifs(); return; }
   if (Notification.permission === 'denied') { bandeau('Notifications bloquées par le téléphone : rouvre-les dans les réglages du site (cadenas à côté de l\'adresse).', null, 8000); store.ecrire('notifs_voulues', true); libelleNotifs(); return; }
   if (await Notification.requestPermission() !== 'granted') { bandeau('Notifications non autorisées (réglages du téléphone).', null, 6000); return; }
@@ -2203,7 +2208,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.8.3';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.8.4';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

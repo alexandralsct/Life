@@ -58,4 +58,15 @@ export const tests = [
   await p.evaluate(() => document.getElementById('notifs').click()); await pause(700);      // 3e toucher : confirmation, puis désactivation
   verif((await ls(p, 'notifs_voulues')) === false && /non/.test(await etiquette(p)), '3e toucher confirmé : désactivé, choix effacé', await etiquette(p));
   await A.ctx.close();
+} },
+{ nom: 'Notifications : retours répétés sur l\'app = aucun appel serveur en trop (limite de 240 par heure)', f: async ({ nav, st, profil, verif }) => {
+  const S = maquette(), A = await ouvrir(nav, st, profil, S, { init: { notifs_voulues: true }, avantChargement: faux('granted', true), attente: 1500 }), p = A.page;
+  verif(await attendre(() => S.recu.filter(c => c.action === 'push_abonne').length === 1), 'un seul envoi à l\'ouverture', S.recu);
+  for (let i = 0; i < 4; i++) { await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await pause(250); }
+  verif(S.recu.filter(c => c.action === 'push_abonne').length === 1, '4 retours sur l\'app : toujours 1 seul envoi', S.recu.length);
+  await p.reload(); await pause(1500);
+  verif(S.recu.filter(c => c.action === 'push_abonne').length === 1, 'après rechargement : l\'abonnement déjà envoyé n\'est pas renvoyé (12 h)', S.recu.length);
+  await p.evaluate(() => document.getElementById('calme').click()); await pause(600);
+  verif(S.recu.filter(c => c.action === 'push_abonne').length === 2, 'un vrai changement de réglage (ne pas déranger) est bien envoyé', S.recu.length);
+  await A.ctx.close();
 } }];
