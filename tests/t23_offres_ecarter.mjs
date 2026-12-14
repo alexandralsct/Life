@@ -63,7 +63,8 @@ export const tests = [{ nom: 'Offres : une seule tuile, provenances, filtres, li
   await pause(500);
   verif(S.recu.some(c => c.action === 'offres_public' && c.op === 'candidater' && c.reference === 'O1'), 'candidater (public) = op candidater avec la référence', S.recu);
   verif(S.recu.every(c => !/envoyer|publier/.test(JSON.stringify(c))), 'aucune action bloquée envoyée');
-  verif(await p.evaluate(() => { const l = [...document.querySelectorAll('#vue-offres .vf-art')].find(x => /Chargé d/.test(x.textContent)); return !!l && !l.querySelector('button') && /rien n'est envoyé|brouillon|ok/.test(l.textContent); }), 'offre candidatée : message, plus de boutons');
+  // V.0.0.8.5 : l'offre candidatée quitte la liste TOUT DE SUITE ; le message de la décision s'affiche en haut
+  verif(await p.evaluate(() => !([...document.querySelectorAll('#vue-offres .vf-art')].some(x => /Chargé d/.test(x.textContent))) && /rien n'est envoyé|brouillon|ok/.test((document.querySelector('#vue-offres .cr-note') || {}).textContent || '')), 'offre candidatée : disparue de la liste, message en haut')
   await A.ctx.close();
 } },
 { nom: 'Offres : Étranger et Freelance n\'apparaissent que si le serveur les fournit', f: async ({ nav, st, profil, verif }) => {
