@@ -1038,7 +1038,19 @@ function tbRendre(k) {
   v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé.'));
 }
 // Zone Alertes (V.0.0.8.0) : une carte par valeur en alerte, les FORTES d'abord, étiquette de niveau en toutes lettres (la couleur n'est qu'un renfort).
-const tbNbFortes = () => { const d = tb.alertes && tb.alertes.donnees; return d && Array.isArray(d.alertes) ? d.alertes.filter(a => a.niveau === 'forte').length : 0; };
+// V.0.0.8.7 : bouton « Vu » : l'alerte disparaît de la liste et de la pastille, sur CET appareil (400 au plus). Elle revient seulement si
+// son niveau ou son signal change (nouvelle situation). « Réafficher » remet les alertes vues.
+const tbVues = (() => { const d = store.lire('alertes_vues', {}); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; })();
+const tbCleAlerte = a => [a.code || a.valeur || '', a.niveau || '', a.signal || ''].join('|');
+const tbEstVue = a => Object.prototype.hasOwnProperty.call(tbVues, tbCleAlerte(a));
+const tbAVoir = () => { const d = tb.alertes && tb.alertes.donnees; return d && Array.isArray(d.alertes) ? d.alertes.filter(a => !tbEstVue(a)) : []; };
+function tbMarquerVue(a) {
+  tbVues[tbCleAlerte(a)] = Date.now();
+  const cles = Object.keys(tbVues); if (cles.length > 400) cles.sort((x, y) => tbVues[x] - tbVues[y]).slice(0, cles.length - 400).forEach(k => delete tbVues[k]);
+  store.ecrire('alertes_vues', tbVues, true); tbRendre('alertes'); tbPastille();
+}
+function tbReafficher() { Object.keys(tbVues).forEach(k => delete tbVues[k]); store.ecrire('alertes_vues', tbVues, true); tbRendre('alertes'); tbPastille(); }
+const tbNbFortes = () => tbAVoir().filter(a => a.niveau === 'forte').length;
 function tbPastille() {   // pastille sur la tuile Alertes : nombre de FORTES (cachée à 0, ou quand la vue est ouverte)
   const b = $('tuile-alertes'); if (!b) return;
   const n = tbNbFortes(); let x = b.querySelector('.badge');
@@ -1057,16 +1069,18 @@ function tbCarteAlerte(a, k) {
   if (a.pourquoi) li.appendChild(coursEl('p', '', a.pourquoi));
   if (a.maj) li.appendChild(coursEl('small', '', 'Cours mis à jour : ' + a.maj));
   if (a.code) { const b = coursEl('button', 'tb-ecarter tb-fiche-bouton', 'Voir la fiche'); b.type = 'button'; b.dataset.code = a.code; b.setAttribute('aria-label', 'Voir la fiche de ' + a.valeur); b.onclick = () => tbOuvrirFiche(k, a.code); li.appendChild(b); }
+  const vu = coursEl('button', 'cd-oui tb-vu', 'Vu'); vu.type = 'button'; vu.setAttribute('aria-label', 'Vu : retirer l\'alerte ' + (a.valeur || '')); vu.onclick = () => tbMarquerVue(a); const act = coursEl('div', 'cd-actions'); act.appendChild(vu); li.appendChild(act);
   return li;
 }
 function tbRendreAlertes(v, d, def) {
-  const n = d.alertes.length, f = tbNbFortes();
+  const lst = d.alertes.filter(a => !tbEstVue(a)), n = lst.length, f = tbNbFortes(), nv = d.alertes.length - n;
   v.appendChild(coursEl('h2', 'vf-titre', def[2] + ' — ' + (n ? f + ' forte' + (f > 1 ? 's' : '') + ', ' + (n - f) + ' à surveiller' : 'aucune alerte')));
   if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Tableur « ' + d.titre + ' », lu le ' + coursDate(d.jour)));
   const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', def[2]);
-  if (!n) ul.appendChild(coursEl('li', 'cr-vide', 'Aucune alerte pour le moment.'));
-  d.alertes.forEach(a => ul.appendChild(tbCarteAlerte(a, 'alertes')));
+  if (!n) ul.appendChild(coursEl('li', 'cr-vide', nv ? 'Tu as tout vu.' : 'Aucune alerte pour le moment.'));
+  lst.forEach(a => ul.appendChild(tbCarteAlerte(a, 'alertes')));
   v.appendChild(ul);
+  if (nv) { const r = coursEl('button', 'tb-ecarter tb-reafficher', 'Réafficher les ' + nv + ' alerte' + (nv > 1 ? 's' : '') + ' vue' + (nv > 1 ? 's' : '')); r.type = 'button'; r.onclick = tbReafficher; v.appendChild(r); }
   v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé. Une alerte FORTE qui apparaît te prévient aussi par notification (si elles sont activées).'));
 }
 tbCreerVues();
@@ -2320,7 +2334,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.8.6';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.8.7';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

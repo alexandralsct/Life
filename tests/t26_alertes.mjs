@@ -51,6 +51,31 @@ export const tests = [
     verif(await p.evaluate(() => document.activeElement.id) === 'tuile-alertes', 'le focus revient à la tuile');
     await A.ctx.close();
   } },
+  { nom: 'V.0.0.8.7 : bouton « Vu » : l\'alerte disparaît (liste et pastille), reste vue au rechargement, « Réafficher » la remet', f: async ({ nav, st, profil, tel, verif }) => {
+    const S = maquette(ALERTES), A = await ouvrir(nav, st, profil, S); const p = A.page;
+    await p.evaluate(() => document.getElementById('tuile-alertes').click());
+    verif(await attendre(() => p.$('#vue-alertes .tb-alerte .tb-vu')), 'bouton « Vu » sur chaque alerte');
+    verif((await p.$$('#vue-alertes .tb-vu')).length === 3, '3 boutons Vu');
+    const h = await p.$eval('#vue-alertes .tb-vu', b => Math.round(b.getBoundingClientRect().height));
+    verif(h >= (tel ? 44 : 32), 'cible assez grande', h);
+    await p.evaluate(() => document.querySelector('#vue-alertes .tb-vu').click()); await pause(200);
+    let noms = await texte(p, '#vue-alertes .tb-alerte > strong');
+    verif(noms.join('|') === 'GammaGAM|BetaBET', 'Alpha a disparu', noms);
+    verif(!(await p.$('#vue-alertes .tb-fiche')), 'Vu n\'ouvre pas la fiche');
+    verif(await p.$eval('#tuile-alertes', b => /1 forte\b/.test(b.getAttribute('aria-label'))), 'pastille : 1 forte');
+    verif((await texte(p, '#vue-alertes .tb-reafficher'))[0] === 'Réafficher les 1 alerte vue', 'bouton Réafficher');
+    await p.reload(); await pause(400);
+    await p.evaluate(() => document.getElementById('tuile-alertes').click());
+    verif(await attendre(() => p.$('#vue-alertes .tb-alerte')), 'cartes après rechargement');
+    noms = await texte(p, '#vue-alertes .tb-alerte > strong');
+    verif(!noms.some(n => n.startsWith('Alpha')), 'Alpha reste vue après rechargement', noms);
+    for (let i = 0; i < 2; i++) { await p.evaluate(() => document.querySelector('#vue-alertes .tb-vu').click()); await pause(150); }
+    verif((await texte(p, '#vue-alertes .cr-vide'))[0] === 'Tu as tout vu.' && !(await p.$('#tuile-alertes .badge')), 'tout vu : message, plus de pastille');
+    await p.evaluate(() => document.querySelector('#vue-alertes .tb-reafficher').click()); await pause(200);
+    verif((await p.$$('#vue-alertes .tb-alerte')).length === 3, 'Réafficher remet les 3 alertes');
+    verif(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne déborde');
+    await A.ctx.close();
+  } },
   { nom: 'Zone Alertes : aucune alerte (pas de pastille) et erreur du serveur', f: async ({ nav, st, profil, verif }) => {
     let S = maquette([]), A = await ouvrir(nav, st, profil, S); let p = A.page;
     await p.evaluate(() => document.getElementById('tuile-alertes').click());
