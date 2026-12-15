@@ -933,7 +933,7 @@ async function tbCharger(k) {
       e.donnees = { jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: '', cartes: [],
         alertes: j.alertes.slice(0, 100).map(a => { const o = { niveau: a && a.niveau === 'forte' ? 'forte' : 'surveiller' }; ['valeur', 'code', 'poche', 'cours', 'signal', 'score', 'prospectif', 'pourquoi', 'maj'].forEach(f => { o[f] = t(a && a[f]).slice(0, 400); }); return o; })
           .sort((a, b) => (a.niveau === 'forte' ? 0 : 1) - (b.niveau === 'forte' ? 0 : 1)) };
-      store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = ''; e.msg = ''; e.charge = false; e.quand = Date.now(); tbRendre(k); tbPastille(); return;
+      store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = ''; e.msg = ''; e.charge = false; e.quand = Date.now(); tbRendre(k); tbPastille(); tbEnvoyerVues(); return;
     }
     if (!Array.isArray(j.cartes)) throw Object.assign(new Error('action inconnue'), { reponse: j });
     e.donnees = { jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: t(j.explication).slice(0, 500),
@@ -1040,16 +1040,42 @@ function tbRendre(k) {
 // Zone Alertes (V.0.0.8.0) : une carte par valeur en alerte, les FORTES d'abord, étiquette de niveau en toutes lettres (la couleur n'est qu'un renfort).
 // V.0.0.8.7 : bouton « Vu » : l'alerte disparaît de la liste et de la pastille, sur CET appareil (400 au plus). Elle revient seulement si
 // son niveau ou son signal change (nouvelle situation). « Réafficher » remet les alertes vues.
-const tbVues = (() => { const d = store.lire('alertes_vues', {}); return d && typeof d === 'object' && !Array.isArray(d) ? d : {}; })();
+const TB_VUES_JOURS = 30;
+const tbVues = (() => { const d = store.lire('alertes_vues', {}), o = {}, lim = Date.now() - TB_VUES_JOURS * 864e5;   // gardées 30 jours seulement
+  if (d && typeof d === 'object' && !Array.isArray(d)) Object.keys(d).forEach(k => { if (+d[k] > lim) o[k] = +d[k]; }); return o; })();
+// V.0.0.8.8 (décision du 2026-12-15, « tous les appareils ») : « Vu » est enregistré dans la carte (document meta/alertes_vues, par le serveur, action a_valider)
+// et l'alerte disparaît sur tous les appareils. Cet appareil garde une copie (hors ligne, ou serveur injoignable) ; ce qui n'a pas pu partir attend dans
+// « alertes_vues_att » (clés à envoyer, ou « * » = réafficher) et repart au prochain chargement. Rien n'est jamais envoyé ailleurs que dans la carte.
+const tbAtt = (() => { const d = store.lire('alertes_vues_att', []); return Array.isArray(d) ? d.filter(x => typeof x === 'string' && x.length <= 200).slice(0, 200) : []; })();
 const tbCleAlerte = a => [a.code || a.valeur || '', a.niveau || '', a.signal || ''].join('|');
 const tbEstVue = a => Object.prototype.hasOwnProperty.call(tbVues, tbCleAlerte(a));
 const tbAVoir = () => { const d = tb.alertes && tb.alertes.donnees; return d && Array.isArray(d.alertes) ? d.alertes.filter(a => !tbEstVue(a)) : []; };
-function tbMarquerVue(a) {
-  tbVues[tbCleAlerte(a)] = Date.now();
-  const cles = Object.keys(tbVues); if (cles.length > 400) cles.sort((x, y) => tbVues[x] - tbVues[y]).slice(0, cles.length - 400).forEach(k => delete tbVues[k]);
-  store.ecrire('alertes_vues', tbVues, true); tbRendre('alertes'); tbPastille();
+const tbGarderVues = () => { store.ecrire('alertes_vues', tbVues, true); store.ecrire('alertes_vues_att', tbAtt, true); };
+let tbVuesOccupe = false;
+async function tbEnvoyerVues() {   // envoie ce qui attend, puis relit la liste de la carte (union avec ce qui reste en attente) ; silencieux si le serveur ne répond pas
+  if (tbVuesOccupe) return; tbVuesOccupe = true;
+  try {
+    while (tbAtt.length) {
+      const k = tbAtt[0];
+      await appel(k === '*' ? { action: 'a_valider', op: 'alertes_reafficher' } : { action: 'a_valider', op: 'alerte_vue', cle: k }, { contrat: false });
+      tbAtt.shift(); store.ecrire('alertes_vues_att', tbAtt, true);
+    }
+    const j = await appel({ action: 'a_valider', op: 'alertes_liste' }, { contrat: false });
+    if (!j || !Array.isArray(j.vues)) return;
+    Object.keys(tbVues).forEach(k => delete tbVues[k]);
+    j.vues.forEach(v => { if (v && typeof v.id === 'string' && v.id.length <= 200 && +v.t > Date.now() - TB_VUES_JOURS * 864e5) tbVues[v.id] = +v.t; });
+    tbAtt.forEach(k => { if (k !== '*') tbVues[k] = Date.now(); });
+    tbGarderVues(); tbRendre('alertes'); tbPastille();
+  } catch (e) { /* hors ligne ou serveur en retard : la copie de cet appareil sert, l'envoi repart au prochain chargement */ }
+  tbVuesOccupe = false;
 }
-function tbReafficher() { Object.keys(tbVues).forEach(k => delete tbVues[k]); store.ecrire('alertes_vues', tbVues, true); tbRendre('alertes'); tbPastille(); }
+function tbMarquerVue(a) {
+  const k = tbCleAlerte(a); tbVues[k] = Date.now();
+  const cles = Object.keys(tbVues); if (cles.length > 400) cles.sort((x, y) => tbVues[x] - tbVues[y]).slice(0, cles.length - 400).forEach(c => delete tbVues[c]);
+  if (k.length <= 200 && !tbAtt.includes(k)) tbAtt.push(k);
+  tbGarderVues(); tbRendre('alertes'); tbPastille(); tbEnvoyerVues();
+}
+function tbReafficher() { Object.keys(tbVues).forEach(k => delete tbVues[k]); tbAtt.length = 0; tbAtt.push('*'); tbGarderVues(); tbRendre('alertes'); tbPastille(); tbEnvoyerVues(); }
 const tbNbFortes = () => tbAVoir().filter(a => a.niveau === 'forte').length;
 function tbPastille() {   // pastille sur la tuile Alertes : nombre de FORTES (cachée à 0, ou quand la vue est ouverte)
   const b = $('tuile-alertes'); if (!b) return;
@@ -1095,7 +1121,7 @@ document.addEventListener('visibilitychange', tbRafraichirAlertes);
 //  - « Side business » : les idées de l'onglet idees_business (action side_business) ; Accepter = validée, Non = refusée.
 // Les offres d'emploi restent dans la tuile « Offres ». Le serveur n'écrit que le statut et les notes d'UNE ligne ; rien n'est contacté ni lancé.
 // Textes posés avec textContent ; liens https seulement. Hors ligne : les dernières listes sont gardées, mais décider demande le serveur.
-const AV_PROV = { carte: 'Carte de vie', viager: 'Viager', sidebiz: 'Side business' };
+const AV_PROV = { carte: 'Carte de vie', viager: 'Viager', sidebiz: 'Side business', marches: 'Marchés publics' };
 const av = { donnees: store.lire('aValider2', null), etats: {}, codes: {}, charge: false, occupe: {}, msg: '', filtre: 'toutes' };
 const AV_CHAMPS = ['id', 'type', 'type_nom', 'titre', 'texte', 'pourquoi', 'source', 'espace', 'horizon'];
 const avT = x => String(x === undefined || x === null ? '' : x);
@@ -1124,6 +1150,15 @@ const AV_SOURCES = [
         avT(a.occupation), a.age ? 'crédirentier ' + avT(a.age) + ' ans' : '', a.date ? 'détectée le ' + avT(a.date) : ''].filter(Boolean).join(' · '),
       a.vigilance ? 'À vérifier : ' + avT(a.vigilance) : '', a.lien, a.plus_tard, a.source));
   } },
+  // V.0.0.8.8 (décision du 2026-12-15) : marchés publics (BOAMP, onglet prospection). « Valider » = je réponds : le marché passe en « Candidature » et un rappel
+  // est créé avant la date limite de remise (action serveur « marches »). Un marché dont la date limite est passée disparaît. Rien n'est envoyé ni déposé.
+  { cle: 'marches', async charger() {
+    const j = await appel({ action: 'marches', op: 'liste' }, { contrat: false });
+    if (!Array.isArray(j.liste)) throw Object.assign(new Error('action inconnue'), { reponse: j });
+    return j.liste.filter(m => m && /^BOAMP-[A-Za-z0-9_.\-]{1,60}$/.test(avT(m.id)) && !(/^\d{4}-\d{2}-\d{2}$/.test(avT(m.limite)) && avT(m.limite) < offsAujourdhui())).slice(0, 100).map(m => avCarteBase('marches', avT(m.id), avT(m.structure) || 'Marché public',
+      [m.ville ? 'Dép. ' + avT(m.ville) : '', m.limite ? 'réponse avant le ' + avT(m.limite) : 'pas de date limite indiquée', m.score ? 'score ' + avT(m.score) : ''].filter(Boolean).join(' · '),
+      avT(m.detail), m.lien, false, 'BOAMP'));
+  } },
   { cle: 'sidebiz', async charger() {
     const j = await appel({ action: 'side_business', op: 'liste' }, { contrat: false });
     if (!Array.isArray(j.liste)) throw Object.assign(new Error('action inconnue'), { reponse: j });
@@ -1133,7 +1168,7 @@ const AV_SOURCES = [
 ];
 async function avCharger() {
   if (av.charge) return; av.charge = true; avRendre();
-  const d = av.donnees || { carte: { propositions: [], anciennes: [], jour: '' }, viager: [], sidebiz: [] };
+  const d = av.donnees || { carte: { propositions: [], anciennes: [], jour: '' }, viager: [], sidebiz: [], marches: [] };
   await Promise.all(AV_SOURCES.map(async s => {
     try { d[s.cle] = await s.charger(); av.etats[s.cle] = 'ok'; av.codes[s.cle] = ''; }
     catch (e) { av.codes[s.cle] = e && e.reponse && e.reponse.code ? String(e.reponse.code) : ''; av.etats[s.cle] = coursEtatErreur(e); }
@@ -1143,7 +1178,7 @@ async function avCharger() {
 }
 function avOuvrir() { av.msg = ''; avRendre(); avCharger(); }
 const avCle = p => p.src + ':' + p.id;
-const avTout = () => { const d = av.donnees; return d ? (d.carte ? d.carte.propositions.concat(d.carte.anciennes) : []).concat(d.viager || [], d.sidebiz || []) : []; };
+const avTout = () => { const d = av.donnees; return d ? (d.carte ? d.carte.propositions.concat(d.carte.anciennes) : []).concat(d.viager || [], d.sidebiz || [], d.marches || []) : []; };
 function avRetirer(p) {
   const d = av.donnees; if (!d) return;
   if (p.src === 'carte') { d.carte.propositions = d.carte.propositions.filter(x => x.id !== p.id); d.carte.anciennes = d.carte.anciennes.filter(x => x.id !== p.id); }
@@ -1154,6 +1189,7 @@ async function avDecider(p, etat, texte) {
   const k = avCle(p); if (av.occupe[k]) return; av.occupe[k] = true; av.msg = ''; avRendre();
   try {
     const demande = p.src === 'carte' ? { action: 'a_valider', op: 'decider', id: p.id, etat, texte: etat === 'acceptee' ? texte : undefined }
+      : p.src === 'marches' ? { action: 'marches', op: etat === 'acceptee' ? 'valider' : 'ecarter', id: p.id }
       : { action: p.src === 'viager' ? 'viager' : 'side_business', op: 'decider', id: p.id, etat };
     const j = await appel(demande, { contrat: false });
     if (etat === 'plus_tard' && p.src !== 'carte') { p.plus_tard = true; store.ecrire('aValider2', av.donnees, true); } else avRetirer(p);
@@ -1180,7 +1216,7 @@ function avCarte(p) {
   if (p.pourquoi) li.appendChild(coursEl('p', '', p.pourquoi));
   if (p.lien) { const a = document.createElement('a'); a.href = p.lien; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = p.src === 'carte' ? 'Ouvrir le lien' : 'Ouvrir'; li.appendChild(a); }
   const act = coursEl('div', 'cd-actions');
-  [['Accepter', 'cd-oui', 'acceptee'], ['Plus tard', '', 'plus_tard'], ['Non', 'cd-non', 'refusee']].forEach(([n, c, etat]) => {
+  (p.src === 'marches' ? [['Valider — je réponds', 'cd-oui', 'acceptee'], ['Écarter', 'cd-non', 'refusee']] : [['Accepter', 'cd-oui', 'acceptee'], ['Plus tard', '', 'plus_tard'], ['Non', 'cd-non', 'refusee']]).forEach(([n, c, etat]) => {
     const b = coursEl('button', c, occ ? 'Un instant…' : n); b.type = 'button'; b.disabled = occ; b.setAttribute('aria-label', n + ' : ' + (p.titre || p.texte || p.type_nom));
     b.onclick = () => avDecider(p, etat, ed ? ed.value.trim() : undefined); act.appendChild(b); });
   li.appendChild(act);
@@ -1204,7 +1240,7 @@ function avRendre() {
   if (av.filtre !== 'toutes' && !AV_PROV[av.filtre]) av.filtre = 'toutes';
   const vues = av.filtre === 'toutes' ? tout : tout.filter(p => p.src === av.filtre);
   v.appendChild(coursEl('h2', 'vf-titre', n ? 'À valider — ' + n + (n > 1 ? ' propositions' : ' proposition') : 'À valider — rien en attente'));
-  v.appendChild(coursEl('p', 'vf-date', 'Un seul système pour tout ce qui n\'est pas une offre d\'emploi : propositions de la carte de vie (mêmes que dans la carte), annonces viager, idées de side business. Accepter, Plus tard ou Non : rien n\'est envoyé ni contacté.'));
+  v.appendChild(coursEl('p', 'vf-date', 'Un seul système pour tout ce qui n\'est pas une offre d\'emploi : propositions de la carte de vie (mêmes que dans la carte), annonces viager, idées de side business, marchés publics (Valider = je réponds : « Candidature » et un rappel avant la date limite). Accepter, Plus tard ou Non : rien n\'est envoyé ni contacté.'));
   const corps = coursEl('div', 'of-corps'), fl = coursEl('div', 'of-filtres'); fl.setAttribute('role', 'group'); fl.setAttribute('aria-label', 'Filtrer par provenance');
   [['toutes', 'Toutes', n]].concat(Object.keys(AV_PROV).map(k => [k, AV_PROV[k], nb(k)])).forEach(([k, nom, c]) => {
     const bt = coursEl('button', 'of-filtre', nom + ' (' + c + ')'); bt.type = 'button'; bt.setAttribute('aria-pressed', String(av.filtre === k)); bt.onclick = () => { av.filtre = k; avRendre(); }; fl.appendChild(bt); });
@@ -1571,7 +1607,18 @@ async function offsCharger() {
   offs.charge = false; offsRendre();
 }
 function offpOuvrir() { offsRendre(); offsCharger(); }
-const offsTout = () => SOURCES_OFFRES.flatMap(s => offs.listes[s.cle] || []).filter(o => !estDecidee(o.cle));   // V.0.0.8.5 : toute offre décidée (candidater, écarter, mettre de côté) quitte la liste TOUT DE SUITE ; le message de la décision s'affiche en haut (offs.info)
+// V.0.0.9.0 (décision du 2026-12-15) : une offre disparaît à sa date limite si elle en a une ; sinon 30 jours après sa publication (à défaut, après la
+// première fois trouvée), même si elle n'a pas été vue. Les offres « mises de côté » ne périment pas (elles sont dans coteStock, jamais filtrées ici).
+// Filet côté appareil : marche sans serveur à jour, pour toutes les sources.
+const OFFS_VIE_JOURS = 30;
+const offsAujourdhui = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function offsPerimee(fin, pub, vu) {
+  const auj = offsAujourdhui(), iso = x => /^\d{4}-\d{2}-\d{2}/.test(offsTxt(x)) ? offsTxt(x).slice(0, 10) : '';
+  if (iso(fin)) return iso(fin) < auj;
+  const ref = iso(pub) || iso(vu); if (!ref) return false;
+  return (Date.parse(auj + 'T00:00:00Z') - Date.parse(ref + 'T00:00:00Z')) / 864e5 > OFFS_VIE_JOURS;
+}
+const offsTout = () => SOURCES_OFFRES.flatMap(s => offs.listes[s.cle] || []).filter(o => !estDecidee(o.cle) && !offsPerimee(o.fin, o.pub, o.vu));   // V.0.0.8.5 : toute offre décidée (candidater, écarter, mettre de côté) quitte la liste TOUT DE SUITE ; le message de la décision s'affiche en haut (offs.info)
 // Même règle partout (V.0.0.8.3) : trois gestes — Candidater, Écarter, Mettre de côté — décision côté serveur, puis l'offre sort de la liste
 // et la décision est notée sur l'appareil. Rien n'est envoyé.
 const OFFS_MSG = { ecarter: 'Écartée : elle ne reviendra pas dans la liste.', cote: 'Mise de côté : elle ne reviendra pas dans la liste.' };
@@ -1710,7 +1757,7 @@ function pisRendre() {
   const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
   const maj = coursEl('button', 'cr-maj', pis.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = pis.charge; maj.onclick = pisCharger; tete.appendChild(maj);
   v.appendChild(tete);
-  const d = pis.donnees && Object.assign({}, pis.donnees, { offres: pis.donnees.offres.filter(o => !estDecidee('pis:' + o.reference)) });
+  const d = pis.donnees && Object.assign({}, pis.donnees, { offres: pis.donnees.offres.filter(o => !estDecidee('pis:' + o.reference) && !offsPerimee('', '', o.date)) });
   if (pis.etat !== 'ok' && pis.etat !== 'vide') { const n = coursEl('p', 'cr-note', 'Offre autre ou piste : ' + (d ? 'hors ligne, dernière liste gardée sur cet appareil.' : (MSG_OFFS[pis.etat] || MSG_OFFS.erreur) + '.')); n.setAttribute('role', 'status'); v.appendChild(n); }
   if (!d) { v.appendChild(coursEl('p', 'cr-vide', pis.charge ? '' : 'Rien à afficher pour le moment.')); return; }
   const lues = d.sources.filter(s => s.etat === 'lue').length, avec = d.pistes.filter(p => p.nb > 0).length;
@@ -2334,7 +2381,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.8.7';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.8.8';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

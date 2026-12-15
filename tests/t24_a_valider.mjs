@@ -15,6 +15,7 @@ function maquette(mode = {}) {
         { id: 'I1', idee: 'Visites <i>3D</i>', score: 62, plus_tard: false, resultat: 'test fait', notes: '' }] };
       return mode.refusAutres ? { ok: false, erreur: 'écriture du classeur impossible : réessaie dans une minute' } : { ok: true, message: 'Enregistré.' };
     }
+    if (c.action === 'marches') return c.op === 'liste' ? { ok: true, liste: [], resume: { total: 0 }, jour: '2026-12-07' } : { ok: true, message: 'ok' };   // marchés publics : voir t32
     if (c.action !== 'a_valider') return null;
     S.av.push(c);
     if (mode.erreur) return { ok: false, code: mode.erreur, erreur: 'refus' };
@@ -82,7 +83,7 @@ tests.push({ nom: 'À valider : viager et side business avec le même système (
   await p.evaluate(() => document.getElementById('valider').click());
   verif(await attendre(() => p.evaluate(() => document.querySelectorAll('#vue-valider .av-prop').length === 6)), '3 de la carte + 2 viager + 1 idée', await p.$$eval('#vue-valider .av-prop', l => l.length));
   const fl = await p.$$eval('#vue-valider .of-filtre', l => l.map(b => b.textContent));
-  verif(fl.join('|') === 'Toutes (6)|Carte de vie (3)|Viager (2)|Side business (1)', 'filtres de provenance avec compteurs', fl);
+  verif(fl.join('|') === 'Toutes (6)|Carte de vie (3)|Viager (2)|Side business (1)|Marchés publics (0)', 'filtres de provenance avec compteurs', fl);
   const h = await p.$eval('#vue-valider .of-filtre', b => Math.round(b.getBoundingClientRect().height)); verif(h >= (tel ? 44 : 36), 'cible assez grande', h);
   verif((await p.$eval('#valider .badge', e => e.textContent)) === '6', 'numéro sur la tuile = total');
   await p.evaluate(() => document.querySelectorAll('#vue-valider .of-filtre')[2].click());
