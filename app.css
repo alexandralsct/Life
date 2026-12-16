@@ -557,7 +557,7 @@ body.en-selection #flux .bulle[data-id], body.en-selection #vue-maintenance .bul
   body.comite-plein .cm-siege.futur .cm-rond { border-style: dashed; }
   body.comite-plein .cm-siege.parle { z-index: 1; }
   body.comite-plein .cm-siege.parle .cm-rond { transform: scale(1.18); box-shadow: 0 0 0 5px var(--trait-doux); }
-  body.comite-plein .cm-siege small { font-size: 11px; max-width: 92px; }
+  body.comite-plein .cm-siege small { font-size: var(--t-xs); max-width: 92px; }
   body.comite-plein .cm-siege.parle small { margin-top: 7px; }
   body.comite-plein .cm-parole { margin-top: 12px; border-width: 2px; padding: 12px 16px; box-shadow: var(--sh-2); }
   body.comite-plein .cm-parole p { font-size: var(--t-l); max-height: none; }
