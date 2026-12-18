@@ -34,8 +34,9 @@ const FILS = [['general', 'Général'], ['travail', 'Travail'], ['metier', 'Mét
 // Elles ne sont pas dans FILS : pas de balayage entre fils, pas de compte de non-lus, pas de fil enregistré.
 const TUILES_VUES = [['cours', 'Cours', 'Cours'], ['veille', 'Veille finance', 'Veille'], ['offres', 'Offres (toutes provenances)', 'Offres'], ['pistes', 'Offre autre ou piste', 'Autre ou piste'], ['valider', 'À valider (propositions de la carte de vie, viager, side business)', 'À valider'], ['notes', 'Notes', 'Notes']];
 // Deux tuiles qui affichent un onglet du tableur dans LIFE (V.0.0.7.6) : [vue, id de la tuile, nom complet, nom de la tuile, onglet demandé au serveur].
-const TUILES_TABLEUR = [['invest', 'tuile-invest', 'Investissement', 'Investissement', 'classement'], ['suivi', 'tuile-suivi', 'Suivi des cours', 'Suivi cours', 'suivi'],
-  ['alertes', 'tuile-alertes', 'Alertes (deux grilles)', 'Alertes', 'alertes']];
+// V.0.0.9.0 : une seule tuile « Marchés » (vue + trois onglets) remplace les trois tuiles ; les clés invest / suivi / alertes restent celles des données.
+const TUILES_TABLEUR = [['invest', 'onglet-invest', 'Classement', 'Classement', 'classement'], ['suivi', 'onglet-suivi', 'Cours', 'Cours', 'suivi'],
+  ['alertes', 'onglet-alertes', 'Alertes', 'Alertes', 'alertes']];
 // Icônes au trait (couleur du texte), une par fil.
 const ICONES = {
   general: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
@@ -57,18 +58,19 @@ const ICONES = {
   invest: '<path d="M12 3v9h9"/><path d="M20.5 15A9 9 0 1 1 9 3.5"/>',
   suivi: '<path d="M4 20h16"/><path d="M7 16V9M7 9v-2M12 15V6M17 17v-6"/><rect x="5.5" y="9" width="3" height="5"/><rect x="10.5" y="7" width="3" height="6"/><rect x="15.5" y="11" width="3" height="4"/>',
   alertes: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+  marches: '<path d="M4 20h16"/><path d="M5 15l4-4 3 3 6-7"/><path d="M15 7h3v3"/>',
   valider: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
 };
 const svg = id => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONES[id] + '</svg>';
 const $ = id => document.getElementById(id);
 // Brief et Maintenance : des vues à part ; quand l'une est ouverte, aucun fil n'est marqué actif.
-const VUES = ['brief', 'maintenance', 'cours', 'veille', 'offres', 'pistes', 'invest', 'suivi', 'alertes', 'valider', 'notes'];
+const VUES = ['brief', 'maintenance', 'cours', 'veille', 'offres', 'pistes', 'marches', 'valider', 'notes'];
 const enVueAPart = () => VUES.some(v => document.body.classList.contains(v));
 function majVues() {
   $('brief').setAttribute('aria-pressed', String(document.body.classList.contains('brief')));
   $('maintenance').setAttribute('aria-pressed', String(document.body.classList.contains('maintenance')));
   TUILES_VUES.forEach(([id]) => { const b = $(id); if (b) b.setAttribute('aria-pressed', String(document.body.classList.contains(id))); });
-  TUILES_TABLEUR.forEach(([k, id]) => { const b = $(id); if (b) b.setAttribute('aria-pressed', String(document.body.classList.contains(k))); });
+  { const b = $('tuile-marches'); if (b) b.setAttribute('aria-pressed', String(document.body.classList.contains('marches'))); }
 }
 function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conversation
   if (selection) sortirSelection();
@@ -80,7 +82,7 @@ function vue(nom) {   // 'brief', 'maintenance', ou null pour revenir à la conv
   if (nom === 'veille') veilleOuvrir();
   if (nom === 'offres') offpOuvrir();
   if (nom === 'pistes') pisOuvrir();
-  if (nom === 'invest' || nom === 'suivi' || nom === 'alertes') tbOuvrir(nom);
+  if (nom === 'marches') tbOuvrir();
   if (nom === 'valider') avOuvrir();
   if (nom === 'notes') notesOuvrir();
   if (nom) { const r = $('vue-' + nom).querySelector('.retour'); if (r) r.focus({ preventScroll: true }); }
@@ -308,10 +310,58 @@ async function appel(corps, o = {}) {
     if (ac.signal.aborted) throw new Error('délai dépassé');
     if (o.contrat !== false) noterContrat(j); else noterExperts(j);
     if (o.brut) return { r, j };
-    if (!r.ok || j.ok === false) { const e = new Error(j.erreur || ('erreur ' + r.status)); e.reponse = j; throw e; }
+    if (!r.ok || j.ok === false) { const e = new Error(j.erreur || ('erreur ' + r.status)); e.reponse = j; e.statut = r.status; throw e; }
     return j;
   } finally { clearTimeout(minuterie); }
 }
+// V.0.0.9.2 : file d'attente locale des actions (Lu, Note, Écarter) : si le serveur est injoignable, l'action est gardée sur l'appareil et rejouée au retour du serveur.
+// Un refus du serveur (réponse reçue) n'est jamais mis en file. « Vu » a sa propre file (tbAtt) ; l'indicateur compte les deux. Rien n'est envoyé ailleurs que vers le serveur de LIFE.
+const FILE_MAX = 100;
+const fileAtt = (() => { const d = store.lire('file_actions', []); return Array.isArray(d) ? d.filter(x => x && typeof x.id === 'string' && x.corps && typeof x.corps === 'object' && typeof x.corps.action === 'string').slice(0, FILE_MAX) : []; })();
+const fileGarder = () => store.ecrire('file_actions', fileAtt, true);   // false si le stockage est plein
+const refusDuServeur = e => !!(e && e.reponse && !(e.statut >= 500));   // une réponse 4xx ou « ok:false » est un refus ; une 5xx (proxy, serveur en panne) se retente
+function fileAjouter(corps, nom) {
+  if (fileAtt.length >= FILE_MAX || JSON.stringify(corps).length > 3000) return false;
+  fileAtt.push({ id: nouvelId(), corps, nom: String(nom || '').slice(0, 60), t: Date.now() });
+  if (!fileGarder()) { fileAtt.pop(); return false; }   // stockage plein : on ne promet pas une action qui disparaîtrait au rechargement
+  majFileAtt(); recoPlanifier(); return true;
+}
+// idempotente = répéter l'action ne change rien (Lu, Écarter). Une Note n'est jamais gardée après un dépassement de délai : le serveur a peut-être déjà reçu la première (doublon).
+async function appelFile(corps, nom, idempotente = true) {   // envoie ; serveur injoignable : garde l'action et rend { attente: true } ; refus du serveur : l'erreur remonte
+  try { return await appel(corps, { contrat: false }); }
+  catch (e) { if (refusDuServeur(e) || (!idempotente && /délai dépassé/.test(String(e && e.message))) || !fileAjouter(corps, nom)) throw e; return { attente: true }; }
+}
+let fileOccupe = false;
+async function fileRejouer() {   // true : plus rien n'est bloqué par le réseau
+  if (fileOccupe || appareilDelie()) return false; fileOccupe = true;   // sans clé ou clé refusée : on ne rouvre pas les Réglages à chaque essai, l'action reste en attente
+  try {
+    while (fileAtt.length) {
+      try { await appel(fileAtt[0].corps, { contrat: false }); }
+      catch (e) { if (!refusDuServeur(e)) return false; bandeau('Une action en attente a été refusée par le serveur : elle est abandonnée.', null, 6000); }
+      fileAtt.shift(); fileGarder(); majFileAtt();
+    }
+    return true;
+  } finally { fileOccupe = false; }
+}
+function majFileAtt() {   // indicateur « N actions en attente » en haut de la zone de travail (visible dans toutes les vues)
+  const conv = $('conv'); if (!conv) return; let z = $('file-att');
+  const n = fileAtt.length + tbAtt.length;
+  if (!z) { z = document.createElement('div'); z.id = 'file-att'; z.setAttribute('role', 'status'); conv.insertBefore(z, conv.firstChild); }
+  z.hidden = !n; z.textContent = n ? n + (n > 1 ? ' actions en attente' : ' action en attente') + ' : elles partiront au retour du serveur.' : '';
+}
+// Reconnexion automatique : délais croissants (5 s, 10 s, 20 s… jusqu'à 5 min), remise à zéro dès qu'une lecture ou un envoi réussit.
+const rcx = { n: 0, t: null };
+function recoPlanifier() { if (rcx.t || rcx.n > 12) return; const d = Math.min(store.lire('recoBase', 5000) * 2 ** rcx.n, 300000); rcx.n++; rcx.t = setTimeout(recoEssayer, d); }
+async function recoEssayer() {
+  clearTimeout(rcx.t); rcx.t = null;
+  await fileRejouer(); await tbEnvoyerVues();
+  const e = document.body.classList.contains('marches') && tb[tbOnglet];
+  if (e && e.etat === 'hors' && !e.charge) await tbCharger(tbOnglet);
+  if (fileAtt.length || tbAtt.length || (e && e.etat === 'hors')) recoPlanifier(); else rcx.n = 0;
+}
+const recoRelancer = () => { if (fileAtt.length || tbAtt.length || rcx.t) { rcx.n = 0; recoEssayer(); } };
+window.addEventListener('online', recoRelancer);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recoRelancer(); });
 const nouvelId = () => { let x = ''; const c = 'abcdefghijklmnopqrstuvwxyz0123456789';
   try { crypto.getRandomValues(new Uint8Array(14)).forEach(v => { x += c[v % 36]; }); } catch (e) { while (x.length < 14) x += c[Math.floor(Math.random() * 36)]; }
   return x; };
@@ -819,15 +869,12 @@ function afficherFils(vueAPart) {
       nav.appendChild(b);
     };
     TUILES_VUES.filter(t => t[0] !== 'notes').forEach(tuileVue);
-    TUILES_TABLEUR.forEach(([k, id, nom, court]) => {   // à la suite des vues : affichent un onglet du tableur dans LIFE (V.0.0.7.6)
-      const b = document.createElement('button'); b.type = 'button'; b.id = id;
-      html(b, svg(k) + '<span class="nom" aria-hidden="true"></span>');
-      b.querySelector('.nom').textContent = court;
-      b.classList.toggle('long', court.length > 11); b.classList.toggle('moyen', court.length > 8 && court.length <= 11);
-      b.setAttribute('aria-label', nom); b.setAttribute('aria-pressed', String(document.body.classList.contains(k)));
-      b.onclick = () => vue(document.body.classList.contains(k) ? null : k);
-      nav.appendChild(b);
-    });
+    { const b = document.createElement('button'); b.type = 'button'; b.id = 'tuile-marches';   // V.0.0.9.0 : remplace Investissement, Suivi cours et Alertes
+      html(b, svg('marches') + '<span class="nom" aria-hidden="true"></span>');
+      b.querySelector('.nom').textContent = 'Marchés';
+      b.setAttribute('aria-label', 'Marchés'); b.setAttribute('aria-pressed', String(document.body.classList.contains('marches')));
+      b.onclick = () => vue(document.body.classList.contains('marches') ? null : 'marches');
+      nav.appendChild(b); }
     TUILES_VUES.filter(t => t[0] === 'notes').forEach(tuileVue);   // V.0.0.8.4 : Notes en dernier, les tuiles d'avant n'ont pas bougé
   }
   tbPastille();
@@ -918,9 +965,10 @@ function majFiltres() {
 const tb = {};
 TUILES_TABLEUR.forEach(([k]) => { tb[k] = { donnees: store.lire('tableur_' + k, null), etat: 'vide', charge: false }; });
 const tbDef = k => TUILES_TABLEUR.find(t => t[0] === k);
+let tbOnglet = 'invest';   // onglet affiché dans la vue Marchés (V.0.0.9.0)
 function tbCreerVues() {   // sections créées ici : index.html est au plafond
   const apres = $('vue-offres'); if (!apres) return;
-  [...TUILES_TABLEUR.map(([k, id, nom]) => [k, nom]), ['valider', 'À valider'], ['pistes', 'Offre autre ou piste'], ['notes', 'Notes']].forEach(([k, nom]) => { if ($('vue-' + k)) return;
+  [['marches', 'Marchés'], ['valider', 'À valider'], ['pistes', 'Offre autre ou piste'], ['notes', 'Notes']].forEach(([k, nom]) => { if ($('vue-' + k)) return;
     const s = document.createElement('section'); s.id = 'vue-' + k; s.setAttribute('aria-label', nom); apres.parentNode.insertBefore(s, apres.nextSibling); });
 }
 async function tbCharger(k) {
@@ -930,19 +978,20 @@ async function tbCharger(k) {
     const t = x => String(x === undefined || x === null ? '' : x);
     if (k === 'alertes') {   // V.0.0.8.0 : zone Alertes (onglet « 🚦 Alertes deux grilles »), les FORTES d'abord
       if (!Array.isArray(j.alertes)) throw Object.assign(new Error('action inconnue'), { reponse: j });
-      e.donnees = { jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: '', cartes: [],
+      e.donnees = { lu: Date.now(), jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: '', cartes: [],
         alertes: j.alertes.slice(0, 100).map(a => { const o = { niveau: a && a.niveau === 'forte' ? 'forte' : 'surveiller' }; ['valeur', 'code', 'poche', 'cours', 'signal', 'score', 'prospectif', 'pourquoi', 'maj'].forEach(f => { o[f] = t(a && a[f]).slice(0, 400); }); return o; })
           .sort((a, b) => (a.niveau === 'forte' ? 0 : 1) - (b.niveau === 'forte' ? 0 : 1)) };
       store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = ''; e.msg = ''; e.charge = false; e.quand = Date.now(); tbRendre(k); tbPastille(); tbEnvoyerVues(); return;
     }
     if (!Array.isArray(j.cartes)) throw Object.assign(new Error('action inconnue'), { reponse: j });
-    e.donnees = { jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: t(j.explication).slice(0, 500),
+    e.donnees = { lu: Date.now(), jour: t(j.jour), titre: t(j.titre).slice(0, 80), explication: t(j.explication).slice(0, 500),
       cartes: j.cartes.slice(0, 200).map(c => { const o = {}; ['valeur', 'code', 'cours', 'var_jour', 'ecart_haut', 'ecart_moyenne', 'signal', 'score', 'fraicheur', 'pourquoi'].forEach(f => { o[f] = t(c && c[f]).slice(0, 400); });
         o.autres = (Array.isArray(c && c.autres) ? c.autres : []).slice(0, 6).map(a => ({ k: t(a && a.k).slice(0, 40), v: t(a && a.v).slice(0, 120) })); return o; }) };
-    store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = ''; e.msg = '';
+    store.ecrire('tableur_' + k, e.donnees, true); e.etat = 'ok'; e.code = ''; e.msg = ''; rcx.n = 0;
   } catch (x) {   // V.0.0.7.7 : une réponse ok:false avec un « code » garde son vrai message (avant : tout affichait « pas encore branché »)
     const r = x && x.reponse; e.code = r && r.code ? String(r.code) : ''; e.msg = r && r.ok === false && r.erreur ? String(r.erreur).slice(0, 200) : '';
     e.etat = e.code ? 'erreur' : coursEtatErreur(x);
+    if (e.etat === 'hors') recoPlanifier();
   }
   e.charge = false; tbRendre(k); if (k === 'alertes') tbPastille();
 }
@@ -965,7 +1014,8 @@ async function tbChargerFiches(k) {
   tbF.charge = false; tbRendre(k);
 }
 function tbOuvrirFiche(k, code) { const e = tb[k]; e.fiche = String(code); e.focusCarte = String(code); tbRendre(k); window.scrollTo && window.scrollTo(0, 0); if (!tbF.donnees || tbF.etat === 'vide') tbChargerFiches(k); }
-function tbFermerFiche(k) { const e = tb[k]; e.fiche = ''; tbRendre(k); const b = [...document.querySelectorAll('#vue-' + k + ' .tb-fiche-bouton')].find(x => x.dataset.code === e.focusCarte); if (b) b.focus(); }
+function tbFermerFiche(k) { const e = tb[k]; e.fiche = ''; tbRendre(k); const b = [...document.querySelectorAll('#vue-marches .tb-fiche-bouton')].find(x => x.dataset.code === e.focusCarte);
+  if (b) { const det = b.closest('.tb-detail'), tg = det && det.previousElementSibling; if (det && tg) { det.hidden = false; tg.setAttribute('aria-expanded', 'true'); tg.textContent = 'Masquer'; tg.setAttribute('aria-label', 'Masquer' + (tg.getAttribute('aria-label') || '').replace(/^[^:]*/, '')); } b.focus(); } }   // le détail de la carte se rouvre pour y rendre le focus
 function tbFiche(k, code) {
   const e = tb[k], f = tbFicheDe(code), sec = coursEl('div', 'tb-fiche');
   const tete = coursEl('div', 'cr-tete'); const ret = coursEl('button', 'cr-maj', 'Retour à la liste'); ret.type = 'button'; ret.onclick = () => tbFermerFiche(k); tete.appendChild(ret); sec.appendChild(tete);
@@ -981,7 +1031,17 @@ function tbFiche(k, code) {
   sec.appendChild(coursEl('p', 'vf-info', (tbF.donnees && tbF.donnees.avertissement) || 'Information pour comprendre, jamais un conseil d\'achat ni de vente.'));
   return sec;
 }
-function tbOuvrir(k) { tbCreerVues(); tbRendre(k); tbCharger(k); }
+function tbOuvrir() { tbCreerVues(); tbRendre(tbOnglet); tbCharger(tbOnglet); }
+function tbChoisirOnglet(k, focus) { if (!tbDef(k) || k === tbOnglet) return; tbOnglet = k; tbFiltre = 'tout'; tbRendre(k); tbCharger(k); if (focus) { const b = $('onglet-' + k); if (b) b.focus(); } }
+// « Aujourd'hui » : une phrase, tirée des alertes non vues. Information seulement.
+function tbPhrase() {
+  const e = tb.alertes, d = e && e.donnees;
+  if (!d) return !e || e.charge || e.etat === 'vide' ? 'Lecture des alertes…' : 'Alertes indisponibles pour le moment';
+  const l = tbAVoir(), f = l.filter(a => a.niveau === 'forte').length, s = l.length - f;
+  if (!l.length) { const p = d.alertes.filter(a => !tbEstVue(a)).length; return 'Rien à regarder' + (p ? ' · ' + p + (p > 1 ? ' alertes périmées' : ' alerte périmée') : ''); }
+  return [f && f + (f > 1 ? ' fortes' : ' forte'), s && s + ' à surveiller'].filter(Boolean).join(', ');
+}
+const tbMajPhrase = () => { const p = $('tb-aujourdhui'); if (p) p.textContent = tbPhrase(); };
 function tbMessage(k, e) {
   const nom = tbDef(k)[2];
   if (e.code === 'non_partage') return 'Le serveur ne peut pas lire le classeur : il n\'est pas encore partagé avec le compte de lecture du serveur.';
@@ -991,51 +1051,130 @@ function tbMessage(k, e) {
   if (e.etat === 'indispo' || e.code === 'non_configure') return 'Le tableur n\'est pas encore branché sur le serveur : ' + nom + ' sera disponible dès que le serveur connaîtra le classeur.';
   if (e.code === 'non_partage') return 'Le serveur ne peut pas lire le classeur : il n\'est pas encore partagé avec le compte de lecture du serveur.';
   if (e.code === 'structure') return 'Le serveur a lu l\'onglet, mais sa forme n\'est pas celle attendue.';
-  if (e.etat === 'hors') return nom + ' n\'a pas pu être chargé : le serveur ne répond pas.';
-  return nom + ' n\'a pas pu être chargé : le serveur a répondu une erreur.';
+  if (e.etat === 'hors') return 'Serveur injoignable : ' + nom + ' n\'a pas pu être chargé. LIFE réessaie toute seule.';
+  return 'Erreur du serveur : ' + nom + ' n\'a pas pu être chargé.';
 }
 // Variation : le signe est dans le texte (+ / −) ; la couleur n'est qu'un renfort.
 const tbSigne = v => /^[-−–]/.test(v) ? 'baisse' : /^\+?\s*[1-9]|^\+?\s*0[.,]\d*[1-9]/.test(v) ? 'hausse' : '';
+// V.0.0.9.1 : score en trois familles (décision du 16/12), jamais en rang. Le score d'intérêt est sur 100 (formule du tableur du 04/12) ; le nombre reste dans le détail.
+const TB_FAM = { examiner: 'À examiner', surveiller: 'À surveiller', pas: 'Pas pour l\'instant' };
+const tbNombre = v => { const n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/\s/g, '').replace(',', '.').replace(/[−–]/g, '-')); return isFinite(n) ? n : null; };
+const tbFamille = s => { const n = tbNombre(s); return n === null ? '' : n >= 70 ? 'examiner' : n >= 50 ? 'surveiller' : 'pas'; };
+const TB_PERIME_H = 48;   // « Périmé » = plus de 2 jours sans mise à jour (décision du 16/12) ; jugé sur la date de « Dernière mise à jour », jamais sur les mots de la colonne Fraîcheur
+// Date de mise à jour lue dans le tableur : « AAAA-MM-JJ[ HH:MM] » ou « JJ/MM[/AAAA][ HH:MM] » ; sans heure, la fin de la journée (on ne périme jamais trop tôt). Inconnue ou illisible : null.
+function tbDateMaj(txt) {
+  const t = String(txt === undefined || txt === null ? '' : txt).trim(); let m, a, mo, j, h = null, mi = 0;
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2})[:h](\d{2}))?/.exec(t))) { a = +m[1]; mo = +m[2]; j = +m[3]; if (m[4] !== undefined) { h = +m[4]; mi = +m[5]; } }
+  else if ((m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?:[ T,]+(?:à\s*)?(\d{1,2})[:h](\d{2}))?/.exec(t))) { j = +m[1]; mo = +m[2]; a = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : null; if (m[4] !== undefined) { h = +m[4]; mi = +m[5]; } }
+  else return null;
+  if (mo < 1 || mo > 12 || j < 1 || j > 31 || (h !== null && (h > 23 || mi > 59))) return null;
+  const n = new Date(); if (a === null) { a = n.getFullYear(); if (new Date(a, mo - 1, j) > n) a--; }
+  const d = new Date(a, mo - 1, j, h === null ? 23 : h, h === null ? 59 : mi); return isNaN(d.getTime()) ? null : d;
+}
+const tbPerime = x => { const d = tbDateMaj(x && x.maj); return !!d && Date.now() - d.getTime() > TB_PERIME_H * 36e5; };
+const tbLectureVieille = k => { const d = tb[k] && tb[k].donnees; return !!(d && d.lu && Date.now() - d.lu > TB_PERIME_H * 36e5); };   // la dernière lecture du serveur date de plus de 2 jours
+const tbAgeTexte = lu => { const ms = Math.max(0, Date.now() - lu), mn = Math.floor(ms / 6e4), h = Math.floor(ms / 36e5);
+  return ms < 6e4 ? 'Données lues à l\'instant' : mn < 60 ? 'Données d\'il y a ' + mn + ' min' : h < 48 ? 'Données d\'il y a ' + h + ' h' : 'Données d\'il y a ' + Math.floor(h / 24) + ' j'; };
+let tbFiltre = 'tout', tbFt = '';   // tbFt : élément (onglet ou pastille) qui avait le focus avant la reconstruction de la vue
+// En-tête collant : pastilles Tout / Fort / À surveiller / Périmé et compteur « N sur M ». cls(x) → { fort, surv, perime }.
+function tbBarre(pn, tous, cls) {
+  const c = tous.map(cls), nb = f => f === 'tout' ? tous.length : c.filter(x => x[f]).length;
+  if (tbFiltre !== 'tout' && !nb(tbFiltre)) tbFiltre = 'tout';
+  const garde = tous.filter((x, i) => tbFiltre === 'tout' || c[i][tbFiltre]);
+  const bar = coursEl('div', 'tb-barre'), g = coursEl('div', 'tb-filtres'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Filtrer la liste');
+  [['tout', 'Tout'], ['fort', 'Fort'], ['surv', 'À surveiller'], ['perime', 'Périmé']].forEach(([f, nom]) => {
+    const b = coursEl('button', 'tb-filtre', nom + ' (' + nb(f) + ')'); b.type = 'button'; b.id = 'tb-f-' + f; b.setAttribute('aria-pressed', String(tbFiltre === f));
+    b.onclick = () => { tbFiltre = f; tbRendre(tbOnglet); }; g.appendChild(b); });
+  const cpt = coursEl('p', 'tb-compteur', garde.length + ' sur ' + tous.length); cpt.setAttribute('role', 'status');
+  bar.appendChild(g); bar.appendChild(cpt); pn.appendChild(bar);
+  return { garde, apres: () => { if (/^tb-f-/.test(tbFt) && $(tbFt)) $(tbFt).focus({ preventScroll: true }); } };
+}
+const tbFamilles = () => coursEl('p', 'tb-familles', 'Le score est rangé en trois familles : À examiner (70 et plus), À surveiller (50 à 69), Pas pour l\'instant (moins de 50). Information seulement.');
+// Mini-graphique : écarts au plus haut et à la moyenne (barres SVG, sans style en ligne) ; le texte équivalent est dans aria-label et dans la liste des chiffres.
+function tbGraphe(c) {
+  const l = [['Plus haut', c.ecart_haut], ['Moyenne', c.ecart_moyenne]].map(([n, v]) => [n, v, tbNombre(v)]).filter(x => x[2] !== null); if (!l.length) return null;
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 200 ' + l.length * 16); s.setAttribute('class', 'tb-graphe'); s.setAttribute('role', 'img');
+  s.setAttribute('aria-label', 'Écarts : ' + l.map(x => x[0] + ' ' + x[1]).join(', '));
+  const ax = document.createElementNS(NS, 'line'); [['x1', 100], ['x2', 100], ['y1', 0], ['y2', l.length * 16]].forEach(([k, v]) => ax.setAttribute(k, v)); ax.setAttribute('class', 'tb-axe'); s.appendChild(ax);
+  l.forEach(([n, v, x], i) => {
+    const w = Math.round(Math.min(Math.abs(x), 50) / 50 * 95), r = document.createElementNS(NS, 'rect');
+    r.setAttribute('x', x < 0 ? 100 - w : 100); r.setAttribute('y', i * 16 + 3); r.setAttribute('width', w); r.setAttribute('height', 10); r.setAttribute('class', 'tb-rect ' + (x < 0 ? 'tb-baisse' : 'tb-hausse')); s.appendChild(r);
+    const t = document.createElementNS(NS, 'text'); t.setAttribute('x', x < 0 ? 104 : 96); t.setAttribute('y', i * 16 + 12); t.setAttribute('text-anchor', x < 0 ? 'start' : 'end'); t.setAttribute('class', 'tb-lib'); t.textContent = n; s.appendChild(t);
+  });
+  return s;
+}
+// V.0.0.9.0 : carte compacte (valeur, code, signal en texte, score, variation du jour) ; le reste est dans le détail, qu'un bouton déplie (aria-expanded).
+let tbNum = 0;
+function tbDeplier(li, detail, nom) {
+  const id = 'tb-detail-' + (++tbNum); detail.id = id; detail.hidden = true;
+  const b = coursEl('button', 'tb-deplier', 'Détails'); b.type = 'button'; b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-controls', id); b.setAttribute('aria-label', 'Détails : ' + (nom || ''));
+  b.onclick = () => { const ouvert = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(ouvert)); detail.hidden = !ouvert; b.textContent = ouvert ? 'Masquer' : 'Détails'; b.setAttribute('aria-label', b.textContent + ' : ' + (nom || '')); };
+  li.appendChild(b); li.appendChild(detail);
+}
 function tbCarte(c, k) {
-  const li = coursEl('li', 'vf-art tb-carte'), t = coursEl('strong', '', c.valeur);
-  if (c.code) { li.classList.add('tb-cliquable'); li.onclick = ev => { if (!ev.target.closest('button')) tbOuvrirFiche(k, c.code); }; }
+  const li = coursEl('li', 'vf-art tb-carte' + (tbLectureVieille(k) ? ' tb-perime' : '')), t = coursEl('strong', '', c.valeur);
   if (c.code) t.appendChild(coursEl('span', 'tb-code', c.code));
   li.appendChild(t);
   const badges = coursEl('div', 'tb-badges');
   if (c.signal) badges.appendChild(coursEl('span', 'vf-amf', c.signal));
-  if (c.score) badges.appendChild(coursEl('span', 'vf-amf', 'Score ' + c.score));
+  if (tbFamille(c.score)) badges.appendChild(coursEl('span', 'vf-amf tb-fam', TB_FAM[tbFamille(c.score)]));
+  if (c.var_jour) badges.appendChild(coursEl('span', 'tb-var ' + (tbSigne(c.var_jour) ? 'tb-' + tbSigne(c.var_jour) : ''), 'Jour : ' + c.var_jour));
   if (badges.children.length) li.appendChild(badges);
+  const det = coursEl('div', 'tb-detail');
+  if (c.score) det.appendChild(coursEl('small', '', 'Score : ' + c.score));
   const dl = coursEl('dl', 'tb-chiffres');
   [['Cours', c.cours, ''], ['Var. jour', c.var_jour, tbSigne(c.var_jour)], ['Écart au plus haut', c.ecart_haut, tbSigne(c.ecart_haut)], ['Écart à la moyenne', c.ecart_moyenne, tbSigne(c.ecart_moyenne)]]
     .forEach(([n, v, s]) => { if (!v) return; const d = coursEl('div', 'tb-ch'); d.appendChild(coursEl('dt', '', n)); d.appendChild(coursEl('dd', s ? 'tb-' + s : '', v)); dl.appendChild(d); });
-  if (dl.children.length) li.appendChild(dl);
-  if (c.fraicheur) li.appendChild(coursEl('small', '', 'Fraîcheur : ' + c.fraicheur));
-  if (c.pourquoi) li.appendChild(coursEl('p', '', c.pourquoi));
-  c.autres.forEach(a => li.appendChild(coursEl('small', '', a.k + ' : ' + a.v)));
-  if (c.code) { const b = coursEl('button', 'tb-ecarter tb-fiche-bouton', 'Voir la fiche'); b.type = 'button'; b.dataset.code = c.code; b.setAttribute('aria-label', 'Voir la fiche de ' + c.valeur); b.onclick = () => tbOuvrirFiche(k, c.code); li.appendChild(b); }
+  if (dl.children.length) det.appendChild(dl);
+  { const gr = tbGraphe(c); if (gr) det.appendChild(gr); }
+  if (c.fraicheur) det.appendChild(coursEl('small', '', 'Fraîcheur : ' + c.fraicheur));
+  if (c.pourquoi) det.appendChild(coursEl('p', '', c.pourquoi));
+  c.autres.forEach(a => det.appendChild(coursEl('small', '', a.k + ' : ' + a.v)));
+  if (c.code) { const b = coursEl('button', 'tb-ecarter tb-fiche-bouton', 'Voir la fiche'); b.type = 'button'; b.dataset.code = c.code; b.setAttribute('aria-label', 'Voir la fiche de ' + c.valeur); b.onclick = () => tbOuvrirFiche(k, c.code); det.appendChild(b); }
+  tbDeplier(li, det, c.valeur);
   return li;
 }
 function tbRendre(k) {
-  const v = $('vue-' + k); if (!v || !document.body.classList.contains(k)) return;
-  const e = tb[k], d = e.donnees, def = tbDef(k);
+  const v = $('vue-marches'); if (!v || !document.body.classList.contains('marches')) return;
+  if (k !== tbOnglet) { tbMajPhrase(); return; }   // une lecture arrivée pour un autre onglet : seule la phrase du haut peut changer
+  const e = tb[k], d = e.donnees, def = tbDef(k), ft = document.activeElement && /^(onglet|tb-f)-/.test(document.activeElement.id) && v.contains(document.activeElement) ? document.activeElement.id : '';
+  tbFt = ft;
   v.textContent = '';
   if (e.fiche) { v.appendChild(tbFiche(k, e.fiche)); const h = $('tb-fiche-titre'); if (h) h.focus(); return; }
   const tete = coursEl('div', 'cr-tete'); tete.appendChild(boutonRetour());
   const maj = coursEl('button', 'cr-maj', e.charge ? 'Chargement…' : 'Actualiser'); maj.type = 'button'; maj.disabled = e.charge; maj.onclick = () => tbCharger(k); tete.appendChild(maj);
   v.appendChild(tete);
+  const ph = coursEl('p', 'tb-aujourdhui', tbPhrase()); ph.id = 'tb-aujourdhui'; ph.setAttribute('role', 'status'); v.appendChild(ph);
+  const onglets = coursEl('div', 'tb-onglets'); onglets.setAttribute('role', 'tablist'); onglets.setAttribute('aria-label', 'Marchés');
+  TUILES_TABLEUR.forEach(([ok, id, nom]) => {
+    const b = coursEl('button', 'tb-onglet', nom); b.type = 'button'; b.id = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(ok === k)); b.setAttribute('aria-controls', 'tb-panneau'); b.tabIndex = ok === k ? 0 : -1;
+    b.onclick = () => tbChoisirOnglet(ok, true);
+    b.onkeydown = ev => { const i = TUILES_TABLEUR.findIndex(t => t[0] === ok), n = TUILES_TABLEUR.length, j = ev.key === 'ArrowRight' ? (i + 1) % n : ev.key === 'ArrowLeft' ? (i + n - 1) % n : -1; if (j >= 0) { ev.preventDefault(); tbChoisirOnglet(TUILES_TABLEUR[j][0], true); } };
+    onglets.appendChild(b);
+  });
+  v.appendChild(onglets);
+  if (ft && $(ft)) $(ft).focus({ preventScroll: true });   // une relecture ne fait pas perdre le focus de l'onglet
+  const pn = coursEl('div', 'tb-panneau'); pn.id = 'tb-panneau'; pn.setAttribute('role', 'tabpanel'); pn.setAttribute('aria-labelledby', 'onglet-' + k); v.appendChild(pn);
   if (e.etat !== 'ok' && e.etat !== 'vide') {
-    const note = coursEl('p', 'cr-note', d && e.etat === 'hors' ? 'Hors ligne : la dernière lecture gardée sur cet appareil est affichée.' : tbMessage(k, e)); note.setAttribute('role', 'status'); v.appendChild(note);
-  } else if (e.charge && !d) { const n = coursEl('p', 'cr-note', 'Chargement du tableur…'); n.setAttribute('role', 'status'); v.appendChild(n); }
+    const note = coursEl('p', 'cr-note', d && e.etat === 'hors' ? 'Serveur injoignable : la dernière lecture gardée sur cet appareil est affichée. LIFE réessaie toute seule.' : tbMessage(k, e)); note.setAttribute('role', 'status'); pn.appendChild(note);
+  } else if (e.charge && !d) { const n = coursEl('p', 'cr-note', 'Chargement du tableur…'); n.setAttribute('role', 'status'); pn.appendChild(n); }
+  if (d && d.lu) {   // V.0.0.9.2 : chaque vue garde sa dernière lecture et en dit l'âge
+    const suite = tbLectureVieille(k) ? ' : plus de 2 jours, ' + (k === 'alertes' ? 'alertes neutralisées' : 'cartes grisées') : '';
+    const ag = coursEl('p', 'tb-age' + (suite ? ' tb-vieux' : ''), tbAgeTexte(d.lu) + suite); ag.dataset.lu = d.lu; pn.appendChild(ag);
+  }
   if (!d) return;
-  if (k === 'alertes') { tbRendreAlertes(v, d, def); return; }
-  v.appendChild(coursEl('h2', 'vf-titre', def[2] + ' — ' + d.cartes.length + (d.cartes.length > 1 ? ' valeurs' : ' valeur')));
-  if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Tableur « ' + d.titre + ' », lu le ' + coursDate(d.jour)));
-  if (d.explication) v.appendChild(coursEl('p', 'vf-sources', d.explication));
+  if (k === 'alertes') { tbRendreAlertes(pn, d, def); return; }
+  pn.appendChild(coursEl('h2', 'vf-titre', def[2] + ' — ' + d.cartes.length + (d.cartes.length > 1 ? ' valeurs' : ' valeur')));
+  if (d.jour) pn.appendChild(coursEl('p', 'vf-date', 'Tableur « ' + d.titre + ' », lu le ' + coursDate(d.jour)));
+  if (d.explication) pn.appendChild(coursEl('p', 'vf-sources', d.explication));
+  pn.appendChild(tbFamilles());
+  const fb = tbBarre(pn, d.cartes, c => ({ fort: tbFamille(c.score) === 'examiner', surv: tbFamille(c.score) === 'surveiller', perime: tbPerime(c) })); fb.apres();
   const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', def[2]);
   if (!d.cartes.length) ul.appendChild(coursEl('li', 'cr-vide', 'Aucune valeur dans cet onglet.'));
-  d.cartes.forEach(c => ul.appendChild(tbCarte(c, k)));
-  v.appendChild(ul);
-  v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé.'));
+  fb.garde.forEach(c => ul.appendChild(tbCarte(c, k)));
+  pn.appendChild(ul);
+  pn.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé.'));
 }
 // Zone Alertes (V.0.0.8.0) : une carte par valeur en alerte, les FORTES d'abord, étiquette de niveau en toutes lettres (la couleur n'est qu'un renfort).
 // V.0.0.8.7 : bouton « Vu » : l'alerte disparaît de la liste et de la pastille, sur CET appareil (400 au plus). Elle revient seulement si
@@ -1049,8 +1188,9 @@ const tbVues = (() => { const d = store.lire('alertes_vues', {}), o = {}, lim = 
 const tbAtt = (() => { const d = store.lire('alertes_vues_att', []); return Array.isArray(d) ? d.filter(x => typeof x === 'string' && x.length <= 200).slice(0, 200) : []; })();
 const tbCleAlerte = a => [a.code || a.valeur || '', a.niveau || '', a.signal || ''].join('|');
 const tbEstVue = a => Object.prototype.hasOwnProperty.call(tbVues, tbCleAlerte(a));
-const tbAVoir = () => { const d = tb.alertes && tb.alertes.donnees; return d && Array.isArray(d.alertes) ? d.alertes.filter(a => !tbEstVue(a)) : []; };
-const tbGarderVues = () => { store.ecrire('alertes_vues', tbVues, true); store.ecrire('alertes_vues_att', tbAtt, true); };
+const tbVivante = a => !tbPerime(a) && !tbLectureVieille('alertes');   // une alerte périmée (ou lue il y a plus de 2 jours) est neutralisée : ni pastille, ni phrase du jour
+const tbAVoir = () => { const d = tb.alertes && tb.alertes.donnees; return d && Array.isArray(d.alertes) ? d.alertes.filter(a => !tbEstVue(a) && tbVivante(a)) : []; };
+const tbGarderVues = () => { store.ecrire('alertes_vues', tbVues, true); store.ecrire('alertes_vues_att', tbAtt, true); majFileAtt(); };
 let tbVuesOccupe = false;
 async function tbEnvoyerVues() {   // envoie ce qui attend, puis relit la liste de la carte (union avec ce qui reste en attente) ; silencieux si le serveur ne répond pas
   if (tbVuesOccupe) return; tbVuesOccupe = true;
@@ -1058,7 +1198,7 @@ async function tbEnvoyerVues() {   // envoie ce qui attend, puis relit la liste 
     while (tbAtt.length) {
       const k = tbAtt[0];
       await appel(k === '*' ? { action: 'a_valider', op: 'alertes_reafficher' } : { action: 'a_valider', op: 'alerte_vue', cle: k }, { contrat: false });
-      tbAtt.shift(); store.ecrire('alertes_vues_att', tbAtt, true);
+      tbAtt.shift(); store.ecrire('alertes_vues_att', tbAtt, true); majFileAtt();
     }
     const j = await appel({ action: 'a_valider', op: 'alertes_liste' }, { contrat: false });
     if (!j || !Array.isArray(j.vues)) return;
@@ -1073,43 +1213,51 @@ function tbMarquerVue(a) {
   const k = tbCleAlerte(a); tbVues[k] = Date.now();
   const cles = Object.keys(tbVues); if (cles.length > 400) cles.sort((x, y) => tbVues[x] - tbVues[y]).slice(0, cles.length - 400).forEach(c => delete tbVues[c]);
   if (k.length <= 200 && !tbAtt.includes(k)) tbAtt.push(k);
-  tbGarderVues(); tbRendre('alertes'); tbPastille(); tbEnvoyerVues();
+  tbGarderVues(); tbRendre('alertes'); tbPastille(); tbEnvoyerVues(); recoPlanifier();
 }
 function tbReafficher() { Object.keys(tbVues).forEach(k => delete tbVues[k]); tbAtt.length = 0; tbAtt.push('*'); tbGarderVues(); tbRendre('alertes'); tbPastille(); tbEnvoyerVues(); }
 const tbNbFortes = () => tbAVoir().filter(a => a.niveau === 'forte').length;
 function tbPastille() {   // pastille sur la tuile Alertes : nombre de FORTES (cachée à 0, ou quand la vue est ouverte)
-  const b = $('tuile-alertes'); if (!b) return;
+  const b = $('tuile-marches'); if (!b) return;
   const n = tbNbFortes(); let x = b.querySelector('.badge');
   if (n && !x) { x = document.createElement('span'); x.className = 'badge'; x.setAttribute('aria-hidden', 'true'); b.appendChild(x); }
   if (x) { if (n) x.textContent = n > 99 ? '99+' : n; else x.remove(); }
-  b.setAttribute('aria-label', 'Alertes (deux grilles)' + (n ? ', ' + n + ' forte' + (n > 1 ? 's' : '') : ''));
+  b.setAttribute('aria-label', 'Marchés' + (n ? ', ' + n + ' forte' + (n > 1 ? 's' : '') : ''));
 }
 function tbCarteAlerte(a, k) {
-  const forte = a.niveau === 'forte', li = coursEl('li', 'vf-art tb-carte tb-alerte ' + (forte ? 'tb-forte' : 'tb-surveiller')), t = coursEl('strong', '', a.valeur);
-  if (a.code) { li.classList.add('tb-cliquable'); li.onclick = ev => { if (!ev.target.closest('button')) tbOuvrirFiche(k, a.code); }; t.appendChild(coursEl('span', 'tb-code', a.code)); }
+  const forte = a.niveau === 'forte', vieille = !tbVivante(a), li = coursEl('li', 'vf-art tb-carte tb-alerte ' + (vieille ? 'tb-perime' : forte ? 'tb-forte' : 'tb-surveiller')), t = coursEl('strong', '', a.valeur);
+  if (a.code) t.appendChild(coursEl('span', 'tb-code', a.code));
   li.appendChild(t);
-  const badges = coursEl('div', 'tb-badges'); badges.appendChild(coursEl('span', 'vf-amf tb-niveau', forte ? '🔴 FORTE' : '🟠 À SURVEILLER'));
-  [a.poche, a.signal && 'Signal : ' + a.signal, a.score && 'Intérêt ' + a.score, a.prospectif && 'Prospectif ' + a.prospectif].forEach(x => { if (x) badges.appendChild(coursEl('span', 'vf-amf', x)); });
+  const badges = coursEl('div', 'tb-badges'); badges.appendChild(coursEl('span', 'vf-amf tb-niveau', vieille ? '⚪ PÉRIMÉE (' + (forte ? 'forte' : 'à surveiller') + ')' : forte ? '🔴 FORTE' : '🟠 À SURVEILLER'));
+  [a.poche, a.signal && 'Signal : ' + a.signal].forEach(x => { if (x) badges.appendChild(coursEl('span', 'vf-amf', x)); });
+  if (tbFamille(a.score)) badges.appendChild(coursEl('span', 'vf-amf tb-fam', TB_FAM[tbFamille(a.score)]));
   li.appendChild(badges);
-  if (a.cours) { const dl = coursEl('dl', 'tb-chiffres'), d = coursEl('div', 'tb-ch'); d.appendChild(coursEl('dt', '', 'Cours')); d.appendChild(coursEl('dd', '', a.cours)); dl.appendChild(d); li.appendChild(dl); }
-  if (a.pourquoi) li.appendChild(coursEl('p', '', a.pourquoi));
-  if (a.maj) li.appendChild(coursEl('small', '', 'Cours mis à jour : ' + a.maj));
-  if (a.code) { const b = coursEl('button', 'tb-ecarter tb-fiche-bouton', 'Voir la fiche'); b.type = 'button'; b.dataset.code = a.code; b.setAttribute('aria-label', 'Voir la fiche de ' + a.valeur); b.onclick = () => tbOuvrirFiche(k, a.code); li.appendChild(b); }
+  const det = coursEl('div', 'tb-detail');
+  if (a.score || a.prospectif) det.appendChild(coursEl('small', '', [a.score && 'Intérêt : ' + a.score, a.prospectif && 'Prospectif : ' + a.prospectif].filter(Boolean).join(' · ')));
+  if (a.cours) { const dl = coursEl('dl', 'tb-chiffres'), d = coursEl('div', 'tb-ch'); d.appendChild(coursEl('dt', '', 'Cours')); d.appendChild(coursEl('dd', '', a.cours)); dl.appendChild(d); det.appendChild(dl); }
+  if (a.pourquoi) det.appendChild(coursEl('p', '', a.pourquoi));
+  if (a.maj) det.appendChild(coursEl('small', '', 'Cours mis à jour : ' + a.maj));
+  if (a.code) { const b = coursEl('button', 'tb-ecarter tb-fiche-bouton', 'Voir la fiche'); b.type = 'button'; b.dataset.code = a.code; b.setAttribute('aria-label', 'Voir la fiche de ' + a.valeur); b.onclick = () => tbOuvrirFiche(k, a.code); det.appendChild(b); }
+  tbDeplier(li, det, a.valeur);
   const vu = coursEl('button', 'cd-oui tb-vu', 'Vu'); vu.type = 'button'; vu.setAttribute('aria-label', 'Vu : retirer l\'alerte ' + (a.valeur || '')); vu.onclick = () => tbMarquerVue(a); const act = coursEl('div', 'cd-actions'); act.appendChild(vu); li.appendChild(act);
   return li;
 }
 function tbRendreAlertes(v, d, def) {
-  const lst = d.alertes.filter(a => !tbEstVue(a)), n = lst.length, f = tbNbFortes(), nv = d.alertes.length - n;
-  v.appendChild(coursEl('h2', 'vf-titre', def[2] + ' — ' + (n ? f + ' forte' + (f > 1 ? 's' : '') + ', ' + (n - f) + ' à surveiller' : 'aucune alerte')));
+  const lst = d.alertes.filter(a => !tbEstVue(a)), n = lst.length, f = tbNbFortes(), nv = d.alertes.length - n, vives = lst.filter(tbVivante).length, p = n - vives;
+  v.appendChild(coursEl('h2', 'vf-titre', def[2] + ' — ' + (n ? f + ' forte' + (f > 1 ? 's' : '') + ', ' + (vives - f) + ' à surveiller' + (p ? ', ' + p + ' périmée' + (p > 1 ? 's' : '') : '') : 'aucune alerte')));
   if (d.jour) v.appendChild(coursEl('p', 'vf-date', 'Tableur « ' + d.titre + ' », lu le ' + coursDate(d.jour)));
+  v.appendChild(tbFamilles());
+  const fb = tbBarre(v, lst, a => ({ fort: a.niveau === 'forte' && tbVivante(a), surv: a.niveau !== 'forte' && tbVivante(a), perime: !tbVivante(a) })); fb.apres();
   const ul = coursEl('ul', 'vf-liste'); ul.setAttribute('aria-label', def[2]);
   if (!n) ul.appendChild(coursEl('li', 'cr-vide', nv ? 'Tu as tout vu.' : 'Aucune alerte pour le moment.'));
-  lst.forEach(a => ul.appendChild(tbCarteAlerte(a, 'alertes')));
+  fb.garde.forEach(a => ul.appendChild(tbCarteAlerte(a, 'alertes')));
   v.appendChild(ul);
   if (nv) { const r = coursEl('button', 'tb-ecarter tb-reafficher', 'Réafficher les ' + nv + ' alerte' + (nv > 1 ? 's' : '') + ' vue' + (nv > 1 ? 's' : '')); r.type = 'button'; r.onclick = tbReafficher; v.appendChild(r); }
   v.appendChild(coursEl('p', 'vf-info', 'Information seulement : lecture du tableur, rien n\'est modifié ni conseillé. Une alerte FORTE qui apparaît te prévient aussi par notification (si elles sont activées).'));
 }
-tbCreerVues();
+tbCreerVues(); majFileAtt();
+setTimeout(() => { if (fileAtt.length) recoEssayer(); }, 3000);   // au lancement : ce qui attendait encore est rejoué
+setInterval(() => { document.querySelectorAll('.tb-age').forEach(p => { const lu = +p.dataset.lu; if (lu) p.textContent = tbAgeTexte(lu) + (p.classList.contains('tb-vieux') ? p.textContent.slice(p.textContent.indexOf(' : ')) : ''); }); }, 60000);
 // La pastille « FORTES » doit être à jour sans ouvrir la vue : une lecture au lancement et au retour sur l'app (au plus une toutes les 10 min), lecture seule.
 const tbRafraichirAlertes = () => { const e = tb.alertes; if (e && !e.charge && document.visibilityState === 'visible' && (!e.quand || Date.now() - e.quand > 600000)) { e.quand = Date.now(); tbCharger('alertes'); } };
 setTimeout(tbRafraichirAlertes, 2500);
@@ -1336,7 +1484,7 @@ async function coursLire(id) {
 async function coursMarquer(id, lu) {
   const c = cr.liste.find(x => x.id === id); if (!c) return;
   const avant = c.lu; c.lu = lu ? 'oui' : ''; coursGarder(); coursRendre();
-  try { await appel({ action: 'cours', op: 'lu', id, lu: !!lu }, { contrat: false }); }
+  try { await appelFile({ action: 'cours', op: 'lu', id, lu: !!lu }, 'Lu'); }
   catch (e) { c.lu = avant; coursGarder(); coursRendre(); bandeau('La marque lu / non lu n\'a pas pu être enregistrée : réessaie.', null, 5000); }
 }
 function coursOuvrir() { cr.lecture = false; if (!cr.sel || !cr.liste.some(c => c.id === cr.sel)) cr.sel = ''; coursRendre(); coursCharger(); }
@@ -1470,7 +1618,7 @@ const vfErreur = e => String((e && e.reponse && e.reponse.erreur) || 'Impossible
 async function vfLu(a) {
   if (vfE.occupe[a.id]) return; vfE.occupe[a.id] = true; vfE.msg[a.id] = null; veilleRendre();
   try {
-    await appel({ action: 'veille_finance', op: 'lu', id: a.id }, { contrat: false });
+    await appelFile({ action: 'veille_finance', op: 'lu', id: a.id }, 'Lu');
     noterDecision('vf:' + a.id, 'lu'); delete vfE.brouillon[a.id]; if (vfE.note === a.id) vfE.note = null;
     vf.donnees.liste = vf.donnees.liste.filter(x => x.id !== a.id); store.ecrire('veilleFinance', vf.donnees, true);
   } catch (e) { vfE.msg[a.id] = vfErreur(e); }
@@ -1481,8 +1629,8 @@ async function vfNoter(a) {
   if (!texte) { vfE.msg[a.id] = 'Écris ta note avant de l\'enregistrer.'; veilleRendre(); return; }
   if (vfE.occupe[a.id]) return; vfE.occupe[a.id] = true; vfE.msg[a.id] = null; veilleRendre();
   try {
-    await appel({ action: 'veille_finance', op: 'note', id: a.id, texte: texte.slice(0, 1000) }, { contrat: false });
-    delete vfE.brouillon[a.id]; vfE.note = null; vfE.msg[a.id] = 'Note enregistrée dans Notes › Investissement.'; nt.donnees = null;
+    const r = await appelFile({ action: 'veille_finance', op: 'note', id: a.id, texte: texte.slice(0, 1000) }, 'Note', false);
+    delete vfE.brouillon[a.id]; vfE.note = null; vfE.msg[a.id] = r.attente ? 'Note gardée sur cet appareil : elle partira au retour du serveur.' : 'Note enregistrée dans Notes › Investissement.'; nt.donnees = null;
   } catch (e) { vfE.msg[a.id] = vfErreur(e); }
   delete vfE.occupe[a.id]; veilleRendre();
 }
@@ -1625,8 +1773,9 @@ const OFFS_MSG = { ecarter: 'Écartée : elle ne reviendra pas dans la liste.', 
 async function offsDecider(o, op) {
   if (offs.occupe[o.cle]) return; offs.occupe[o.cle] = true; offs.msg[o.cle] = null; offsRendre();
   try {
-    const j = o.liste === 'public' ? await appel({ action: 'offres_public', op: op, reference: o.id }, { contrat: false })
-      : await appel({ action: 'candidater', op: op === 'candidater' ? 'oui' : op === 'cote' ? 'cote' : 'non', id: o.id }, { contrat: false });
+    const ap = c => op === 'ecarter' ? appelFile(c, 'Écarter') : appel(c, { contrat: false });   // seul « Écarter » attend le retour du serveur
+    const j = o.liste === 'public' ? await ap({ action: 'offres_public', op: op, reference: o.id })
+      : await ap({ action: 'candidater', op: op === 'candidater' ? 'oui' : op === 'cote' ? 'cote' : 'non', id: o.id });
     noterDecision(o.cle, op);
     if (op === 'cote') coteNoter(o); else coteRetirer(o.cle);   // reprise d'une offre mise de côté (Candidater ou Écarter) : elle quitte la vue « Mises de côté »
     store.ecrire('offres2', Object.fromEntries(Object.entries(offs.listes).map(([k, l]) => [k, (l || []).filter(x => x.cle !== o.cle)])), true);   // la liste gardée hors ligne ne la contient plus
@@ -1724,7 +1873,7 @@ function pisOuvrir() { pisRendre(); pisCharger(); }
 async function pisAgir(o, op) {   // V.0.0.8.3 : Candidater, Écarter, Mettre de côté (mêmes trois gestes que « Offres »)
   if (pis.occupe[o.reference]) return; pis.occupe[o.reference] = true; pis.msg[o.reference] = null; pisRendre();
   try {
-    await appel({ action: 'pistes', op: op, reference: o.reference }, { contrat: false });
+    if (op === 'ecarter') await appelFile({ action: 'pistes', op: op, reference: o.reference }, 'Écarter'); else await appel({ action: 'pistes', op: op, reference: o.reference }, { contrat: false });
     noterDecision('pis:' + o.reference, op);
     pis.donnees.offres = pis.donnees.offres.filter(x => x.reference !== o.reference); store.ecrire('pistes1', pis.donnees, true);
   } catch (e) { pis.msg[o.reference] = String((e && e.reponse && e.reponse.erreur) || 'Impossible pour l\'instant : réessaie dans une minute.'); }
@@ -2381,7 +2530,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.8.9';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.9.2';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

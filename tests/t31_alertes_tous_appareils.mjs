@@ -20,21 +20,21 @@ function carteSimulee(options = {}) {
   };
   return S;
 }
-const noms = p => p.$$eval('#vue-alertes .tb-alerte > strong', l => l.map(e => e.firstChild.textContent));
-const ouvrirAlertes = async p => { await p.evaluate(() => document.getElementById('tuile-alertes').click()); await attendre(() => p.$('#vue-alertes .tb-alerte, #vue-alertes .cr-vide')); };
+const noms = p => p.$$eval('#vue-marches .tb-alerte > strong', l => l.map(e => e.firstChild.textContent));
+const ouvrirAlertes = async p => { await p.evaluate(() => document.getElementById('tuile-marches').click()); await attendre(() => p.$('#onglet-alertes')); await p.evaluate(() => document.getElementById('onglet-alertes').click()); await attendre(() => p.$('#vue-marches .tb-alerte, #vue-marches .cr-vide')); };
 
 export const tests = [
 { nom: 'Alertes : « Vu » enregistré dans la carte, l\'alerte disparaît sur l\'autre appareil', f: async ({ nav, st, profil, verif }) => {
   const S = carteSimulee(), A = await ouvrir(nav, st, profil, S), B = await ouvrir(nav, st, profil, S);
   await ouvrirAlertes(A.page); await ouvrirAlertes(B.page);
   verif((await noms(B.page)).length === 2, 'l\'autre appareil voit les 2 alertes au départ');
-  await A.page.evaluate(() => document.querySelector('#vue-alertes .tb-vu').click()); await pause(500);
+  await A.page.evaluate(() => document.querySelector('#vue-marches .tb-vu').click()); await pause(500);
   verif(S.recus.some(c => c.op === 'alerte_vue' && c.cle === 'ALP|forte|INTÉRESSANT'), 'le serveur reçoit le « Vu » (clé de l\'alerte)', S.recus);
   verif(S.carte.has('ALP|forte|INTÉRESSANT'), 'enregistré dans la carte');
   await B.page.reload(); await pause(300); await ouvrirAlertes(B.page);
   verif(await attendre(async () => (await noms(B.page)).join() === 'Beta'), 'l\'alerte vue sur A a disparu sur B', await noms(B.page));
-  verif(await B.page.$eval('#tuile-alertes', b => !b.querySelector('.badge')), 'plus de pastille sur B (plus aucune forte)');
-  await B.page.evaluate(() => document.querySelector('#vue-alertes .tb-reafficher').click()); await pause(500);
+  verif(await B.page.$eval('#tuile-marches', b => !b.querySelector('.badge')), 'plus de pastille sur B (plus aucune forte)');
+  await B.page.evaluate(() => document.querySelector('#vue-marches .tb-reafficher').click()); await pause(500);
   await A.page.reload(); await pause(300); await ouvrirAlertes(A.page);
   verif(await attendre(async () => (await noms(A.page)).length === 2), 'Réafficher sur B remet les 2 alertes sur A', await noms(A.page));
   verif(S.recus.every(c => !/envoyer|publier|payer/.test(JSON.stringify(c))), 'aucune action bloquée');
@@ -43,7 +43,7 @@ export const tests = [
 { nom: 'Alertes : carte injoignable, le « Vu » reste sur l\'appareil et repart au chargement suivant', f: async ({ nav, st, profil, verif }) => {
   const S = carteSimulee({ hs: true }), A = await ouvrir(nav, st, profil, S);
   await ouvrirAlertes(A.page);
-  await A.page.evaluate(() => document.querySelector('#vue-alertes .tb-vu').click()); await pause(400);
+  await A.page.evaluate(() => document.querySelector('#vue-marches .tb-vu').click()); await pause(400);
   verif((await noms(A.page)).join() === 'Beta', 'disparaît tout de suite sur cet appareil');
   verif(JSON.stringify(await ls(A.page, 'alertes_vues_att')).includes('ALP'), 'envoi en attente gardé', await ls(A.page, 'alertes_vues_att'));
   S.hs = false; await A.page.reload(); await attendre(() => S.carte.has('ALP|forte|INTÉRESSANT'), 6000);
