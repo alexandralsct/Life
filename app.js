@@ -1262,6 +1262,12 @@ setInterval(() => { document.querySelectorAll('.tb-age').forEach(p => { const lu
 const tbRafraichirAlertes = () => { const e = tb.alertes; if (e && !e.charge && document.visibilityState === 'visible' && (!e.quand || Date.now() - e.quand > 600000)) { e.quand = Date.now(); tbCharger('alertes'); } };
 setTimeout(tbRafraichirAlertes, 2500);
 document.addEventListener('visibilitychange', tbRafraichirAlertes);
+// V.0.0.9.3 : la vue Marchés ouverte se relit toute seule (onglet affiché) toutes les 10 minutes, et au retour sur l'app, sans geste.
+const tbRelu = {};   // dernière relecture demandée par onglet (succès ou non : jamais plus d'une demande automatique toutes les 10 minutes)
+const tbRafraichirOuvert = () => { const k = tbOnglet, e = tb[k]; if (!document.body.classList.contains('marches') || document.visibilityState !== 'visible' || !e || e.charge) return;
+  const der = Math.max(tbRelu[k] || 0, (e.donnees && e.donnees.lu) || 0); if (Date.now() - der > 600000) { tbRelu[k] = Date.now(); tbCharger(k); } };
+setInterval(tbRafraichirOuvert, 60e3);
+document.addEventListener('visibilitychange', tbRafraichirOuvert);
 // ---------- À valider (V.0.0.7.6 ; réunit en V.0.0.7.9 carte de vie, viager et side business, MÊME système de validation) ----------
 // Trois provenances, mêmes cartes, mêmes boutons Accepter / Plus tard / Non, une étiquette et des filtres comme dans Offres :
 //  - « Carte de vie » : les propositions de la carte (document meta/propositions de carte.json ; action serveur a_valider, LIFE ne parle jamais à GitHub) ;
@@ -2530,7 +2536,7 @@ if (DANS_CARTE) window.addEventListener('message', e => {
   choisirFil(FILS.concat(FILS_CACHES).some(x => x[0] === d.fil) ? d.fil : 'general');
   const s = $('saisie'); s.value = d.texte.slice(0, 2000); ajuster(); s.focus(); });
 if (DANS_CARTE) try { window.parent.postMessage({ life: 'pret' }, location.origin); } catch (e) { /* */ }
-const VERSION = 'V.0.0.9.2';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
+const VERSION = 'V.0.0.9.3';   // un chiffre par position : V.0.0.3.7, puis V.0.0.3.8… ; à augmenter à chaque mise en ligne (avec CACHE dans sw.js)
 $('version').textContent = 'Version ' + VERSION + ' · mise à jour automatique'; $('ver-haut').textContent = VERSION;
 // Connecter un autre appareil (audit de sécurité LT2, LO1) : avec un serveur qui le permet (version 3, « transfert »),
 // le code ne contient PLUS la clé : l'appareil dépose au serveur un paquet chiffré (AES-GCM, clé de 128 bits tirée au

@@ -126,3 +126,13 @@ tests.push(
   verif(await p.$$eval('#vue-marches [style], #vue-marches svg [style]', l => l.length) === 0, 'aucun style en ligne');
   await A.ctx.close();
 } });
+tests.push({ nom: 'Marchés : l\'onglet affiché se relit tout seul après 10 minutes (retour sur l\'app), pas avant', f: async ({ nav, st, profil, verif }) => {
+  const S = maquette(ALERTES), A = await ouvrir(nav, st, profil, S), p = A.page;
+  await ouvrirMarches(p); await attendre(() => S.tb.some(c => c.onglet === 'classement'));
+  const n = () => S.tb.filter(c => c.onglet === 'classement').length, n0 = n();
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pause(300);
+  verif(n0 >= 1 && n() === n0, 'pas de relecture avant 10 minutes', n());
+  await p.evaluate(() => { const r = Date.now.bind(Date); Date.now = () => r() + 11 * 60e3; document.dispatchEvent(new Event('visibilitychange')); });
+  verif(await attendre(() => n() > n0), 'relecture après 10 minutes', n());
+  await A.ctx.close();
+} });
